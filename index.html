@@ -70,6 +70,19 @@ body.modal-open { overflow:hidden; }
   gap:12px;
 }
 
+/* The League tab is the one that has to fit a lot on one screen, so it drops the title
+   block entirely and runs its sub-tabs right under the status bar. Settings moves into
+   the sub-tab row as a trailing gear so it stays reachable from here. */
+body.chrome-slim .header { padding-top:calc(6px + env(safe-area-inset-top)); padding-bottom:6px; }
+body.chrome-slim .header-top { display:none; }
+body.chrome-slim #subnav { margin-top:0; }
+body.chrome-slim .content { padding-top:10px; }
+.subnav-gear { flex:0 0 auto; display:flex; align-items:center; justify-content:center;
+  width:30px; padding:0; background:none; border:none; border-radius:8px;
+  color:var(--muted); cursor:pointer; }
+.subnav-gear svg { width:15px; height:15px; fill:currentColor; }
+.subnav-gear:active { background:rgba(255,255,255,.07); }
+
 .header-id { min-width:0; }
 
 .header h1 {
@@ -893,11 +906,42 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   margin:2px 0 6px;
 }
 
+/* ---------- My Team ---------- */
+.mt-bar { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+.mt-pick { flex:1 1 auto; min-width:0; }
+.mt-views { flex:0 0 auto; margin-top:0; }
+.mt-views .seg-btn { flex:0 0 auto; padding:7px 12px; font-size:.66rem; letter-spacing:.6px; }
+
+/* My Team > Scores: one line per player, fixed columns so the numbers read as a column. */
+.ms-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding:6px 10px;
+  margin-bottom:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; }
+.ms-head-pts { display:flex; align-items:baseline; gap:6px; }
+.ms-head-pts b { font-family:'Bebas Neue',sans-serif; font-size:1.6rem; letter-spacing:1px; color:var(--text); }
+.ms-sec { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:1.5px;
+  text-transform:uppercase; color:var(--muted); margin:10px 0 5px; }
+.ms-list { display:flex; flex-direction:column; gap:4px; }
+.ms-row { display:grid; grid-template-columns:30px minmax(0,1fr) auto; gap:1px 7px;
+  align-items:baseline; padding:5px 9px; background:var(--card);
+  border:1px solid var(--border); border-radius:9px; }
+.ms-slot { grid-row:span 2; align-self:center; font-family:'DM Mono',monospace; font-size:.56rem;
+  letter-spacing:.5px; color:var(--muted); text-align:center; overflow:hidden; }
+.ms-name { min-width:0; font-size:.8rem; font-weight:600; line-height:1.25;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ms-sub { grid-column:2 / span 2; font-size:.62rem; line-height:1.3; overflow-wrap:anywhere; }
+.ms-num { display:flex; align-items:baseline; gap:5px; justify-self:end; }
+.ms-num b { font-family:'DM Mono',monospace; font-size:.92rem; color:var(--text); }
+.ms-num b.live { color:var(--green); }
+.ms-num b.pre { color:var(--muted); }
+.ms-proj { font-family:'DM Mono',monospace; font-size:.62rem; color:var(--muted); }
+.ms-game { white-space:nowrap; }
+.ms-game.live { color:var(--green); }
+.ms-game.done { color:var(--muted); }
+
 .news-card {
   background:var(--card);
   border:1px solid var(--border);
   border-radius:10px;
-  padding:14px 16px;
+  padding:9px 12px;
 }
 .news-card summary {
   cursor:pointer;
@@ -914,10 +958,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .news-headline {
   color:var(--text);
   font-weight:600;
-  margin-top:4px;
+  font-size:.82rem;
+  line-height:1.35;
+  margin-top:3px;
 }
 .news-card[open] .news-headline { display:none; }
-.mt-row { display:flex; justify-content:space-between; gap:10px; align-items:baseline; flex-wrap:wrap; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; }
+.mt-row { display:flex; justify-content:space-between; gap:8px; align-items:baseline; flex-wrap:wrap; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:7px 12px; font-size:.84rem; }
 .mt-nonews { color:var(--muted); font-style:italic; }
 .news-body { margin-top:10px; }
 .news-story {
@@ -1133,6 +1179,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-subq { font-family:'DM Mono',monospace; font-size:.66rem; color:var(--accent); margin-right:6px; }
 .live-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--green); }
 #liveArea .list-stack { gap:6px; }
+#myTeamArea .list-stack { gap:5px; }
 .live-pl-top .live-pts { flex:none; font-size:.78rem; }
 .live-pts.neg { color:var(--danger); }
 .live-when b { color:inherit; }
@@ -1214,6 +1261,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pc-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
 .pc-photo { width:64px; height:64px; border-radius:50%; object-fit:cover; background:var(--surface); border:1px solid var(--border); flex:none; }
 .pc-head h2 { font-family:'Bebas Neue',sans-serif; font-size:1.8rem; letter-spacing:1.5px; color:var(--accent); }
+.pc-aspick { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:.5px;
+  text-transform:uppercase; color:var(--accent); margin:0 0 4px 2px; }
 .pc-rating { background:rgba(0,0,0,.2); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:8px; display:inline-block; min-width:220px; }
 .pc-rating summary { cursor:pointer; list-style:none; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
 .pc-rating summary::-webkit-details-marker { display:none; }
@@ -1482,6 +1531,7 @@ function freshState() {
     myUserId:'',
     myTeam:getStoredMyTeam(),
     newsRoster:'',
+    myTeamView:(function(){ try { return localStorage.getItem('ff.mtView') === 'scores' ? 'scores' : 'news'; } catch(e) { return 'news'; } })(),
     alBench:(function(){ try { return localStorage.getItem('ff.alBench') === '1'; } catch(e) { return false; } })(),
     alBenchN:(function(){ try { return parseInt(localStorage.getItem('ff.alBenchN'), 10) || 1; } catch(e) { return 1; } })(),
     alFocus:(function(){ try { return localStorage.getItem('ff.alFocus') || ''; } catch(e) { return ''; } })(),
@@ -1528,11 +1578,11 @@ function freshState() {
     playerStats:{},
     playerCardPid:null,
     playerCardSeason:null,
-    activeTab:(function(){ try { return localStorage.getItem('ff.tab') || 'draft'; } catch(e) { return 'draft'; } })(),
+    activeTab:(function(){ try { return localStorage.getItem('ff.tab') || 'league'; } catch(e) { return 'league'; } })(),
     // Which sibling view is selected inside each primary destination; remembered per tab so
     // coming back to a section lands you where you left it.
     navSub:(function(){
-      const d = { draft:'board', trades:'build', teams:'myteam', league:'activity' };
+      const d = { draft:'board', trades:'build', teams:'myteam', league:'live' };
       try { Object.keys(d).forEach(k => { const v = localStorage.getItem('ff.sub.' + k); if (v) d[k] = v; }); } catch(e) {}
       return d;
     })(),
@@ -1725,8 +1775,7 @@ const NAV = [
     icon:'<path d="M7 7h12l-3-3M17 17H5l3 3"/><path d="M19 7l-3 3M5 17l3-3"/>' },
   { id:'teams',  label:'Teams',  subs:[
       { id:'myteam',   label:'My Team'  },
-      { id:'analyze',  label:'Analyze'  },
-      { id:'compare',  label:'Compare'  } ],
+      { id:'reports',  label:'Reports'  } ],
     icon:'<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/>' },
   { id:'league', label:'League', subs:[
       { id:'live',     label:'Live'     },
@@ -1754,8 +1803,13 @@ function coachActive(mode) {
 
 function showTab(tab, sub) {
   const entry = navEntry(tab);
-  if (!entry && tab !== 'settings') { tab = 'draft'; }
+  if (!entry && tab !== 'settings') { tab = 'league'; }
   state.activeTab = tab;
+
+  // Analyze and Compare merged into Reports; send their old ids (stored or linked) there.
+  if (tab === 'teams' && (sub === 'analyze' || sub === 'compare')) sub = 'reports';
+  if (tab === 'teams' && !sub &&
+      (state.navSub.teams === 'analyze' || state.navSub.teams === 'compare')) state.navSub.teams = 'reports';
 
   const e = navEntry(tab);
   if (e) {
@@ -1788,11 +1842,17 @@ function renderNav() {
       </button>`).join('');
   }
 
+  // League runs without the title block, so it carries its own settings button.
+  const slim = tab === 'league';
+  document.body.classList.toggle('chrome-slim', slim);
+
   const sub = document.getElementById('subnav');
   if (sub) {
     sub.innerHTML = (entry && entry.subs.length > 1)
       ? entry.subs.map(s => `<button class="seg-btn ${state.navSub[tab] === s.id ? 'active' : ''}"
-          onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('')
+          onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('') +
+        (slim ? `<button class="subnav-gear" title="League settings" aria-label="League settings"
+            onclick="showTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5Zm7.4-2.6a7.6 7.6 0 0 0 0-1.8l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-1.6-.9l-.3-2.4h-4l-.3 2.4a7.5 7.5 0 0 0-1.6.9l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 1.8l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 1.6.9l.3 2.4h4l.3-2.4a7.5 7.5 0 0 0 1.6-.9l2.3 1 2-3.4Z"/></svg></button>` : '')
       : '';
   }
 
@@ -1811,8 +1871,8 @@ function renderTab() {
   if (tab === 'trades') return renderCoachTab(undefined, sub === 'history' ? 'history' : 'build');
 
   if (tab === 'teams') {
-    if (sub === 'myteam') return renderNews();
-    return renderCoachTab(undefined, sub === 'compare' ? 'league' : 'analyze');
+    if (sub === 'reports') return renderTeamReports();
+    return renderNews();
   }
 
   if (tab === 'league') {
@@ -3378,7 +3438,8 @@ function alSetSort(mode) {
   alRerender();
 }
 function alRerender() {
-  const body = document.getElementById('coachBody');
+  // The league comparison lives in the Reports section now, and still in coachBody elsewhere.
+  const body = document.getElementById('repLeagueBody') || document.getElementById('coachBody');
   if (body) body.innerHTML = leagueReport(myRosterId());
 }
 
@@ -4372,6 +4433,79 @@ function renderCoachTab(rosterId, mode) {
   }, 30);
 }
 
+/* ---------- Teams: Reports ----------
+   Team analysis and the league comparison used to be two sub-tabs. They're one now, as two
+   sections that both start closed, so the tab opens on a short menu instead of a wall of
+   analysis you have to scroll past. Each body is built the first time it's opened — the
+   market values and trending data behind them aren't worth fetching for a section nobody
+   expanded. */
+
+function renderTeamReports() {
+  if (!state.rosters.length) {
+    document.getElementById('mainContent').innerHTML =
+      '<div class="status"><div class="spinner"></div><p>Loading league...</p></div>';
+    return;
+  }
+  state.coachMode = 'reports';
+  const sel = state.coachRoster || myRosterId() || '';
+  const options = state.rosters
+    .map(r => String(r.roster_id))
+    .sort((a, b) => teamName(a).localeCompare(teamName(b)))
+    .map(rid => `<option value="${rid}" ${String(rid) === String(sel) ? 'selected' : ''}>${teamName(rid)}</option>`)
+    .join('');
+
+  document.getElementById('mainContent').innerHTML = `
+    <details class="lr-cat rep-cat" id="repTeam" ontoggle="reportsOpen('team')">
+      <summary class="lr-cat-sum">
+        <span class="lr-cat-title">Team analysis</span>
+        <span class="lr-cat-lead">one roster, graded</span>
+      </summary>
+      <div class="lr-list">
+        <div class="year-selector" style="margin-top:4px;">
+          <span class="section-label" style="margin:0;">Team</span>
+          <select class="year-select" onchange="reportsPickTeam(this.value)">${options}</select>
+        </div>
+        <div id="repTeamBody"></div>
+      </div>
+    </details>
+    <details class="lr-cat rep-cat" id="repLeague" ontoggle="reportsOpen('league')">
+      <summary class="lr-cat-sum">
+        <span class="lr-cat-title">League comparison</span>
+        <span class="lr-cat-lead">all ${state.rosters.length} teams, side by side</span>
+      </summary>
+      <div class="lr-list"><div id="repLeagueBody"></div></div>
+    </details>`;
+}
+
+function reportsPickTeam(rid) {
+  state.coachRoster = rid === '' ? '' : String(rid);
+  const body = document.getElementById('repTeamBody');
+  if (body) { body.innerHTML = ''; reportsOpen('team'); }
+}
+
+async function reportsOpen(which) {
+  const host = document.getElementById(which === 'team' ? 'repTeam' : 'repLeague');
+  const body = document.getElementById(which === 'team' ? 'repTeamBody' : 'repLeagueBody');
+  if (!host || !body || !host.open || body.childElementCount) return;
+  body.innerHTML = '<div class="status"><div class="spinner"></div><p>Loading market values...</p></div>';
+  try {
+    const v = await loadValues();
+    if (v && v.ok === false) {
+      body.innerHTML = `<div class="error-msg">Couldn't load live trade values (${escHtml(String(v.err))}). Try again in a moment.</div>`;
+      return;
+    }
+    if (!viewActive('teams', 'reports')) return;
+    if (which === 'league') { body.innerHTML = leagueReport(myRosterId()); return; }
+    const sel = state.coachRoster || myRosterId();
+    if (!sel) { body.innerHTML = '<div class="tb-verdict close">Pick a team to see its analysis.</div>'; return; }
+    if (!state.trending && !state.trendingLoading) await loadTrending();
+    if (!viewActive('teams', 'reports')) return;
+    body.innerHTML = coachReport(sel);
+  } catch (e) {
+    body.innerHTML = '<div class="error-msg">Something went wrong: ' + escHtml(e.message) + '</div>';
+  }
+}
+
 /* ---------- coach: trade history ---------- */
 
 // Fetches completed trades across the whole dynasty chain (up to 3 seasons) plus the
@@ -4947,6 +5081,22 @@ function pLink(pid) {
 
 // Chronological ownership timeline: ESPN startup, Sleeper rookie drafts, and every
 // add/drop/trade/waiver across the league history, with dates.
+/* A player's history has to include the trades he was moved in *as a draft pick*, before
+   they had a name. Jeremiyah Love was the 2026 1.01; every trade of that pick is part of
+   that player's history, and the card showed none of them. Resolve each traded pick to the player it
+   became and match on that. Returns the slot it was traded as, e.g. "2026 1.01". */
+function pickBecamePlayer(tr, pid, th) {
+  if (!th || !tr || !tr.draft_picks) return '';
+  for (let i = 0; i < tr.draft_picks.length; i++) {
+    const p = tr.draft_picks[i];
+    const res = resolveHistPick(th, p.season, p.round, p.roster_id);
+    if (res && res.playerId && String(res.playerId) === String(pid)) {
+      return res.slot ? (p.season + ' ' + res.slot) : (p.season + ' Round ' + p.round);
+    }
+  }
+  return '';
+}
+
 function playerHistory(pid) {
   pid = String(pid);
   const th = state.tradeHistory;
@@ -4970,8 +5120,9 @@ function playerHistory(pid) {
       const nmMap = th.nameByLeague[t.leagueId] || {};
       const nameOf = rid => nmMap[String(rid)] || teamName(rid);
       if (t.type === 'trade') {
-        if (t.adds[pid] != null || t.drops[pid] != null) {
-          events.push({ date: t.date, sort: 3, isTrade: true, tr: t });
+        const asPick = pickBecamePlayer(t, pid, th);
+        if (t.adds[pid] != null || t.drops[pid] != null || asPick) {
+          events.push({ date: t.date, sort: 3, isTrade: true, tr: t, asPick: asPick });
         }
       } else if (t.adds[pid] != null) {
         const bid = t.settings && t.settings.waiver_bid != null ? ' ($' + t.settings.waiver_bid + ')' : '';
@@ -5226,7 +5377,9 @@ function playerCardHtml(pid) {
   html += `<div class="pc-timeline">`;
   events.forEach(e => {
     if (e.isTrade) {
-      html += `<div class="pc-trade">${tradeCardHtml(e.tr, { M: M, highlightPid: pid })}</div>`;
+      html += `<div class="pc-trade">${e.asPick
+        ? `<div class="pc-aspick">Traded as the ${escHtml(e.asPick)} pick — before the draft</div>` : ''
+      }${tradeCardHtml(e.tr, { M: M, highlightPid: pid })}</div>`;
       return;
     }
     const ev = EV[e.kind] || { type:'', glyph:'•', label:e.tag };
@@ -5603,16 +5756,23 @@ function selectWeek(week) {
   renderMatchups();
 }
 
+// Fetch one week's matchups if we don't already hold them. Not tied to any view, so the
+// matchup card, the Live board and My Team > Scores can all wait on the same call.
+async function ensureWeekMatchups(week) {
+  if (state.matchupsByWeek[week] === undefined) {
+    try {
+      state.matchupsByWeek[week] = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + week) || [];
+    } catch (e) {
+      state.matchupsByWeek[week] = [];
+    }
+  }
+  return state.matchupsByWeek[week];
+}
+
 async function loadMatchups(week) {
   const s = state;
 
-  if (s.matchupsByWeek[week] === undefined) {
-    try {
-      s.matchupsByWeek[week] = await fetchJSON(API + '/league/' + s.leagueId + '/matchups/' + week) || [];
-    } catch(e) {
-      s.matchupsByWeek[week] = [];
-    }
-  }
+  await ensureWeekMatchups(week);
 
   try { await Promise.all([loadProjections(week), loadScores(week), loadWeekStats(week)]); } catch (e) {}
 
@@ -5979,10 +6139,7 @@ async function openMatchup(rosterId) {
 
   const wk = state.selectedWeek || currentNflWeek();
   try {
-    await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]);
-    if (state.matchupsByWeek[wk] === undefined) {
-      state.matchupsByWeek[wk] = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + wk) || [];
-    }
+    await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk), ensureWeekMatchups(wk)]);
   } catch (e) {}
   if (state.matchupCardRid !== String(rosterId)) return;
   const el = document.getElementById('matchupCardBody');
@@ -6632,10 +6789,18 @@ function escJs(s) {
 // The "My Team" tab: your roster (with each player's latest news) plus your draft picks.
 // Which team is "yours" is saved locally and defaults to your Sleeper account's team; it
 // also drives the Team Analyzer and the first team in the Trade Builder.
+function myTeamView() { return state.myTeamView === 'scores' ? 'scores' : 'news'; }
+function setMyTeamView(v) {
+  state.myTeamView = (v === 'scores') ? 'scores' : 'news';
+  try { localStorage.setItem('ff.mtView', state.myTeamView); } catch (e) {}
+  renderNews();
+}
+
 function renderNews() {
   const me = myRosterId();
   const rid = (state.newsRoster && state.rosters.some(r => String(r.roster_id) === String(state.newsRoster)))
     ? String(state.newsRoster) : me;
+  const view = myTeamView();
 
   const options = state.rosters
     .map(r => String(r.roster_id))
@@ -6643,20 +6808,90 @@ function renderNews() {
     .map(x => `<option value="${x}" ${String(x) === String(rid) ? 'selected' : ''}>${teamName(x)}${String(x) === String(me) ? ' (you)' : ''}</option>`)
     .join('');
 
+  /* Team picker and the News/Scores switch share one line, and the standing explanation
+     that used to sit under them is gone — it said the same thing every visit. */
   document.getElementById('mainContent').innerHTML = `
-    <div class="year-selector">
-      <span class="section-label" style="margin:0;">${String(rid) === String(me) ? 'My Team' : 'Viewing'}</span>
-      <select class="year-select" onchange="selectMyTeam(this.value)">${options}</select>
+    <div class="mt-bar">
+      <select class="year-select mt-pick" onchange="selectMyTeam(this.value)">${options}</select>
+      <div class="subnav mt-views">
+        <button class="seg-btn ${view === 'news' ? 'active' : ''}" onclick="setMyTeamView('news')">News</button>
+        <button class="seg-btn ${view === 'scores' ? 'active' : ''}" onclick="setMyTeamView('scores')">Scores</button>
+      </div>
     </div>
-    <div class="coach-sub">${String(rid) === String(me)
-      ? 'Your roster grouped by position with each player\'s latest news, then your draft picks. Choosing another manager above just looks at their team — it doesn\'t change who you are.'
-      : 'Viewing ' + escHtml(teamName(rid)) + '. Switch back to ' + escHtml(teamName(me)) + ' (you) above.'}</div>
     <div id="myTeamArea">
-      <div class="status"><div class="spinner"></div><p>Loading your team...</p></div>
+      <div class="status"><div class="spinner"></div><p>Loading…</p></div>
     </div>
   `;
 
+  if (view === 'scores') return loadMyTeamScores(rid);
   loadMyTeam(rid);
+}
+
+/* ---------- My Team: Scores ----------
+   The same week the Live tab and the matchup card are showing, but for one roster and read
+   top to bottom: starters in lineup order, then the bench. Each row is live points, this
+   week's projection, the game's state and the stat line behind the number. */
+async function loadMyTeamScores(rid) {
+  const wk = currentNflWeek();
+  try { await Promise.all([ensureWeekMatchups(wk), loadProjections(wk), loadScores(wk), loadWeekStats(wk)]); }
+  catch (e) {}
+  if (!viewActive('teams', 'myteam') || myTeamView() !== 'scores') return;
+  const target = document.getElementById('myTeamArea');
+  if (!target) return;
+
+  const all = state.matchupsByWeek[wk] || [];
+  const m = all.find(x => String(x.roster_id) === String(rid));
+  const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
+  if (!m && !roster) { target.innerHTML = '<div class="empty">No roster found.</div>'; return; }
+
+  // Sleeper's slot names are too wide for a 30px gutter, so abbreviate the long ones.
+  const SLOT_SHORT = { SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' };
+  const shortSlot = x => SLOT_SHORT[x] || x;
+  const slots = (state.league && state.league.roster_positions || [])
+    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI').map(shortSlot);
+  const starters = ((m && m.starters) || []).map(String);
+  const onRoster = ((m && m.players) || (roster && roster.players) || []).map(String);
+  const bench = onRoster.filter(pid => pid && pid !== '0' && starters.indexOf(pid) === -1);
+
+  const pts = pid => ((m && m.players_points) || {})[pid];
+  const row = (pid, slot) => {
+    if (!pid || pid === '0') {
+      return `<div class="ms-row"><span class="ms-slot">${escHtml(slot || '')}</span>
+        <span class="ms-name tb-meta">empty</span><span class="ms-num"></span><span class="ms-sub"></span></div>`;
+    }
+    const pl = state.players[pid] || {};
+    const g = gameFor(pid);
+    const done = g && g.status === 'complete';
+    const pre = !g || g.status === 'pre_game';
+    const a = pts(pid);
+    const line = statLineFor(pid);
+    return `<div class="ms-row">
+      <span class="ms-slot">${escHtml(slot || pl.position || '')}</span>
+      <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
+      <span class="ms-num">
+        <b class="${done ? 'done' : (pre ? 'pre' : 'live')}">${pre ? '–' : (a == null ? '0.0' : a.toFixed(1))}</b>
+        <span class="ms-proj">${projPoints(pid).toFixed(1)}</span>
+      </span>
+      <span class="ms-sub tb-meta">${escHtml([pl.position, pl.team || 'FA'].filter(Boolean).join(' · '))}${
+        line ? ' · ' + escHtml(line) : ''} · <span class="ms-game ${done ? 'done' : (pre ? '' : 'live')}">${escHtml(gameLineFor(pid))}</span></span>
+    </div>`;
+  };
+
+  const ytp = m ? yetToPlay(m) : [];
+  let html = '';
+  if (m) {
+    html += `<div class="ms-head">
+      <span class="ms-head-pts"><b>${(m.points || 0).toFixed(2)}</b><span class="ms-proj">→${projFinalForRoster(m).toFixed(2)}</span></span>
+      <span class="tb-meta">week ${wk} · ${ytp.length ? ytp.length + ' starter' + (ytp.length === 1 ? '' : 's') + ' yet to play: ' + escHtml(ytp.join(', ')) : 'all starters done'}</span>
+    </div>`;
+  }
+  html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
+    (starters.length ? starters.map((pid, i) => row(pid, slots[i])).join('')
+                     : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
+  html += `<div class="ms-sec">Bench <span class="tb-meta">${bench.length}</span></div><div class="ms-list">` +
+    (bench.length ? bench.map(pid => row(pid, '')).join('') : '<div class="empty">Bench is empty.</div>') + `</div>`;
+  html += `<div class="tb-meta" style="margin-top:10px">Big figure is live points, the small one is Sleeper's projection for the week. A dash means the game hasn't kicked off.</div>`;
+  target.innerHTML = html;
 }
 
 // Selecting a team here sets "my team" everywhere (saved locally).
@@ -6757,7 +6992,7 @@ async function loadMyTeam(rid) {
   const M = buildValueModel();
 
   // Roster first — players grouped by position; a news card if there's news, else a plain row.
-  let html = `<div class="detail-title" style="margin-top:0;">Roster &amp; News</div>`;
+  let html = '';
   if (data.error) {
     html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
   }
