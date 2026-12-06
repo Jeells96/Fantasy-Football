@@ -6102,14 +6102,35 @@ function liveIngestPlays(raw) {
     const id = String(p.play_id);
     const ts = md.play_time ? Date.parse(md.play_time) : (p.time || 0);
 
+    /* play_stats carries the wrong yardage on a small number of plays — checked against
+       players with a single carry, the description and metadata.yards_gained were right
+       16 times out of 16 while play_stats was right 14. So take the yardage from the
+       description (falling back to yards_gained) and correct the stat line before scoring
+       it, otherwise an "8 Yd run" is shown as 7 yards and scored 0.70 instead of 0.80. */
+    const ym = String(desc).match(/(-?\d+)\s*Yd\b/i);
+    const authYd = ym ? Number(ym[1])
+                      : (md.yards_gained != null ? Number(md.yards_gained) : null);
+    const kind = String(md.play_type || '');
+    const fixYards = st => {
+      if (authYd == null || !st) return st;
+      const out = Object.assign({}, st);
+      if (kind.indexOf('rush') === 0 && out.rush_yd != null) out.rush_yd = authYd;
+      if (kind.indexOf('pass') === 0) {
+        if (out.rec_yd != null) out.rec_yd = authYd;
+        if (out.pass_yd != null) out.pass_yd = authYd;
+      }
+      return out;
+    };
+
     const players = [];
     (p.play_stats || []).forEach(ps => {
       const pid = String(ps.player_id || '');
       const pl = state.players[pid];
       // Skips team-defence rows, and kickers — this league has no K slot.
       if (!pl || ['QB','RB','WR','TE'].indexOf(pl.position) === -1) return;
-      const pts = livePlayPoints(ps.stats);
-      const line = liveStatLine(ps.stats);
+      const st = fixYards(ps.stats);
+      const pts = livePlayPoints(st);
+      const line = liveStatLine(st);
       if (!pts && !line) return;
       players.push({ pid: pid, pts: pts, line: line, owner: ownerOfPlayer(pid) });
     });
