@@ -5785,6 +5785,37 @@ function liveStatLine(stats) {
   return out.join(', ');
 }
 
+/* When a play is corrected — an overturned touchdown, say — Sleeper can leave the play in
+   the feed with its description but strip play_stats, so there is nobody to attribute it
+   to. Rather than drop the play, read the names out of the description and match them on
+   name + team. Those lines show no per-play value, because we genuinely don't know the
+   split, but the player's authoritative day total still appears. */
+let _liveNameIdx = null;
+function liveNamePid(name, team) {
+  if (!_liveNameIdx) {
+    _liveNameIdx = {};
+    Object.keys(state.players).forEach(pid => {
+      const pl = state.players[pid];
+      if (!pl || !pl.team || ['QB','RB','WR','TE'].indexOf(pl.position) === -1) return;
+      _liveNameIdx[ktcNameKey(pl.full_name) + '|' + pl.team] = pid;
+    });
+  }
+  const fix = { WSH: 'WAS' };
+  const t = fix[team] || team;
+  return _liveNameIdx[ktcNameKey(name) + '|' + t] || null;
+}
+
+// Names mentioned in a fantasy_description: the ball carrier, and the target after "to".
+function liveNamesFromDesc(desc) {
+  const t = String(desc || '').replace(/^TOUCHDOWN!\s*/i, '');
+  const out = [];
+  const lead = t.match(/^([A-Za-z.'\-\u00C0-\u024F ]+?)\s+-?\d+\s*Yd\b/);
+  if (lead) out.push(lead[1].trim());
+  const to = t.match(/\bto\s+([A-Za-z.'\-\u00C0-\u024F ]+?)\s*$/);
+  if (to) out.push(to[1].trim());
+  return out;
+}
+
 async function liveFetchPlays() {
   const st = state.nflState || {};
   const season = String(st.season || (state.league && state.league.season) || '');
@@ -5818,8 +5849,17 @@ function liveIngestPlays(raw) {
       if (!pts && !line) return;
       players.push({ pid: pid, pts: pts, line: line, owner: ownerOfPlayer(pid) });
     });
+    if (!players.length) {
+      // No stats attached — recover who was involved from the description itself.
+      liveNamesFromDesc(desc).forEach(nm => {
+        const pid = liveNamePid(nm, md.team);
+        if (pid && !players.some(x => x.pid === pid)) {
+          players.push({ pid: pid, pts: null, line: '', owner: ownerOfPlayer(pid) });
+        }
+      });
+    }
     if (!players.length) return;
-    players.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
+    players.sort((a, b) => Math.abs(b.pts || 0) - Math.abs(a.pts || 0));
 
     L.plays[id] = {
       id: id, ts: ts, desc: desc, game: String(p.game_id || ''),
@@ -5982,7 +6022,9 @@ function livePaint() {
     const m2 = Math.round(n / 60);
     return m2 < 60 ? m2 + 'm ago' : Math.round(m2 / 60) + 'h ago';
   };
-  const ptsTag = v => `<span class="live-pts ${v < 0 ? 'neg' : (v ? '' : 'zero')}">${v > 0 ? '+' : ''}${v.toFixed(2)}</span>`;
+  const ptsTag = v => v == null
+    ? `<span class="live-pts zero" title="Sleeper didn't attach stats to this play (usually a reversed call) — the day total is still right">—</span>`
+    : `<span class="live-pts ${v < 0 ? 'neg' : (v ? '' : 'zero')}">${v > 0 ? '+' : ''}${v.toFixed(2)}</span>`;
 
   let body;
   if (!all.length) {
@@ -6497,6 +6539,7 @@ function applyLeagueChange() {
   state = freshState();
   state.notesUnlocked = notesUnlocked;
   state.activeTab = 'draft';
+  _liveNameIdx = null;   // rebuilt from the new league's player pool
   renderNav();
 
   init();
