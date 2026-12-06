@@ -1058,6 +1058,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-own { font-size:.8rem; }
 .live-own.me { color:var(--accent); }
 .live-own.opp { color:var(--accent2); }
+.live-row.td { border-left:3px solid var(--green); }
+.live-pl { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; margin-top:5px;
+  padding-top:5px; border-top:1px solid rgba(255,255,255,.05); }
+.live-plname { font-size:.86rem; font-weight:600; }
+.live-pl .live-own { margin-left:auto; }
+.live-pts.zero { color:var(--muted); }
+.live-sub { font-size:.8rem; color:var(--text); opacity:.82; margin-top:4px; overflow-wrap:anywhere; }
+.live-subq { font-family:'DM Mono',monospace; font-size:.66rem; color:var(--accent); margin-right:6px; }
 .live-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--green); }
 .live-pts.neg { color:var(--danger); }
 .live-when b { color:inherit; }
@@ -1437,9 +1445,8 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
-    live:{ games:[], plays:{}, pts:{}, slSnap:null, scores:{}, sl:null, filter:'all',
-           err:null, slErr:null, slWeek:null, timer:null, lastAt:0, slAt:0, loading:false,
-           backfilled:{} },
+    live:{ plays:{}, sl:null, filter:'all', err:null, slErr:null,
+           timer:null, lastAt:0, loading:false },
     // Trade builder: does tapping a player add it to the deal, or open its card?
     tbTap:(function(){ try { return localStorage.getItem('ff.tbTap') === 'view' ? 'view' : 'add'; } catch(e) { return 'add'; } })(),
     playerStats:{},
@@ -5723,104 +5730,106 @@ function txCardHtml(t) {
 /* Players: search any NFL player and open their full league history. With no query it falls
    back to what's trending across Sleeper, so the view is useful before you type anything. */
 /* ---------- live scoring ----------
-   Two sources, because neither can do the job alone. ESPN publishes real scoring plays with
-   the game clock, and its scoringPlays list is cumulative per game — so the feed is complete
-   the moment you open it, with no server collecting in the background. Sleeper is the only
-   source that knows this league's scoring rules and rosters, so the matchup score line comes
-   from there. ESPN is event-driven (a TD shows up within about a minute of the play); Sleeper
-   recalculates totals on a fixed ~60s cycle, so they're polled on separate clocks. */
-const ESPN_API = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
-const LIVE_POLL_MS = 15000;    // ESPN scoreboard — cheap (~18KB gzipped)
-// Sleeper is polled on every tick now (it is tiny, and it publishes in bursts).
+   Sleeper's own play feed (the one behind Sleeper Zone) is reachable through its GraphQL
+   `plays` query, and it beats piecing this together from elsewhere: every play carries a
+   fantasy-written description, the game clock, a real timestamp, and per-player stats keyed
+   by Sleeper player_id — so no name matching, and the stat keys are exactly the ones the
+   league's scoring_settings are written against. Multiplying one play's stats by those
+   settings gives what that play was worth, which is the "+1.9" Sleeper Zone shows.
+   The running matchup score still comes from the matchups endpoint, which is authoritative
+   for totals (per-play sums drift, since this feed lags and skips the odd play).
+   The query has no server-side filtering — date and game_id are both ignored — so each poll
+   returns the whole week, about 180KB gzipped. */
+const LIVE_POLL_MS = 10000;     // the user's cadence: every 10s while the tab is open
 
 function liveStop() {
   if (state.live && state.live.timer) { clearInterval(state.live.timer); state.live.timer = null; }
 }
 
-// "Isaac TeSlaa 38 Yd pass from Jared Goff (Jake Bates Kick)" -> the players who earn points.
-// Returns [{name, role}] — the scorer first, then the passer on a passing TD.
-function liveScorers(text) {
-  const t = String(text || '');
+// What one play was worth, under this league's rules.
+function livePlayPoints(stats) {
+  const sc = (state.league && state.league.scoring_settings) || {};
+  let t = 0;
+  Object.keys(stats || {}).forEach(k => { if (sc[k]) t += sc[k] * stats[k]; });
+  return Math.round(t * 100) / 100;
+}
+
+// A short, readable version of what a player did on the play.
+const LIVE_STAT_LABELS = [
+  ['pass_yd','pass yd'], ['pass_td','pass TD'], ['pass_int','INT'],
+  ['rush_yd','rush yd'], ['rush_td','rush TD'],
+  ['rec','rec'], ['rec_yd','rec yd'], ['rec_td','TD'],
+  ['fgm','FG'], ['xpm','XP'], ['fum_lost','FUM lost'], ['pass_sack','sacked'],
+  ['pass_2pt','2PT'], ['rec_2pt','2PT'], ['rush_2pt','2PT']
+];
+function liveStatLine(stats) {
   const out = [];
-  const m = t.match(/^([A-Za-z.'\-À-ɏ ]+?)\s+\d+\s*Yd\b/);
-  if (m) out.push({ name: m[1].trim(), role: /Field Goal/i.test(t) ? 'FG' : 'TD' });
-  const pass = t.match(/\bfrom\s+([A-Za-z.'\-À-ɏ ]+?)\s*(?:\(|$|,)/);
-  if (pass) out.push({ name: pass[1].trim(), role: 'pass TD' });
-  return out;
-}
-
-// ESPN names are full names, so match on normalized name + NFL team. 98% of the players who
-// can score fantasy points resolve this way; anything that doesn't still shows, just untagged.
-let _liveNameIdx = null;
-function livePidFor(name, team) {
-  if (!_liveNameIdx) {
-    _liveNameIdx = {};
-    Object.keys(state.players).forEach(pid => {
-      const p = state.players[pid];
-      if (!p || !p.team || ['QB','RB','WR','TE','K'].indexOf(p.position) === -1) return;
-      _liveNameIdx[ktcNameKey(p.full_name) + '|' + p.team] = pid;
-    });
-  }
-  const fix = { WSH:'WAS', LAR:'LAR', JAX:'JAX' };
-  const tm = fix[team] || team;
-  return _liveNameIdx[ktcNameKey(name) + '|' + tm] || null;
-}
-
-async function liveFetchScoreboard() {
-  const d = await fetchJSON(ESPN_API + '/scoreboard');
-  return (d && d.events) || [];
-}
-
-// Pull a game's scoring plays and fold them into the feed, keyed by play id so repeat polls
-// and the initial backfill can't duplicate anything.
-async function liveLoadGame(ev) {
-  const d = await fetchJSON(ESPN_API + '/summary?event=' + encodeURIComponent(ev.id));
-  const comp = (ev.competitions || [])[0] || {};
-  const away = (comp.competitors || []).find(c => c.homeAway === 'away');
-  const home = (comp.competitors || []).find(c => c.homeAway === 'home');
-  const label = ((away && away.team.abbreviation) || '?') + ' @ ' + ((home && home.team.abbreviation) || '?');
-
-  // scoringPlays has the full player names but no timestamp; the same plays appear under
-  // drives carrying a wallclock. Join on play id so the feed can sort by when things
-  // actually happened rather than by game clock (which interleaves games wrongly).
-  const when = {};
-  const dr = d.drives || {};
-  ((dr.previous || []).concat(dr.current ? [dr.current] : [])).forEach(drv => {
-    (drv.plays || []).forEach(pl => {
-      if (pl && pl.id && pl.wallclock) when[String(pl.id)] = Date.parse(pl.wallclock);
-    });
+  LIVE_STAT_LABELS.forEach(([k, label]) => {
+    const v = stats && stats[k];
+    if (!v) return;
+    out.push(k === 'rec' || k === 'pass_sack' ? (v > 1 ? v + ' ' + label : label)
+                                              : (v > 0 ? v + ' ' + label : v + ' ' + label));
   });
+  return out.join(', ');
+}
 
-  (d.scoringPlays || []).forEach(p => {
-    const id = String(p.id || (ev.id + '-' + (p.clock && p.clock.value) + p.text));
-    if (state.live.plays[id]) return;
-    const team = (p.team && p.team.abbreviation) || '';
-    state.live.plays[id] = {
-      id: id, kind: 'play', game: label, gameId: String(ev.id),
-      period: (p.period && p.period.number) || 0,
-      clock: (p.clock && p.clock.displayValue) || '',
-      type: (p.type && p.type.abbreviation) || '',
-      text: p.text || '', team: team,
-      ts: when[id] || Date.now(),
-      credits: liveScorers(p.text).map(sc => {
-        const pid = livePidFor(sc.name, team);
-        return { name: sc.name, role: sc.role, pid: pid, owner: pid ? ownerOfPlayer(pid) : null, pts: null };
-      })
+async function liveFetchPlays() {
+  const st = state.nflState || {};
+  const season = String(st.season || (state.league && state.league.season) || '');
+  const type = String(st.season_type || 'regular');
+  const wk = currentNflWeek();
+  if (!season) return [];
+  const r = await fetchGraphQL(
+    '{plays(sport:"nfl",season:"' + season + '",season_type:"' + type + '",week:' + wk + ')' +
+    '{play_id game_id time metadata play_stats{player_id stats}}}');
+  return (r && r.data && r.data.plays) || [];
+}
+
+// Fold the raw plays into feed entries, skipping anything with no fantasy meaning.
+function liveIngestPlays(raw) {
+  const L = state.live;
+  raw.forEach(p => {
+    const md = p.metadata || {};
+    const desc = md.fantasy_description;
+    if (!desc) return;                      // timeouts, kneels, administrative rows
+    const id = String(p.play_id);
+    const ts = md.play_time ? Date.parse(md.play_time) : (p.time || 0);
+
+    const players = [];
+    (p.play_stats || []).forEach(ps => {
+      const pid = String(ps.player_id || '');
+      const pl = state.players[pid];
+      if (!pl || ['QB','RB','WR','TE','K'].indexOf(pl.position) === -1) return;  // skips team D rows
+      const pts = livePlayPoints(ps.stats);
+      const line = liveStatLine(ps.stats);
+      if (!pts && !line) return;
+      players.push({ pid: pid, pts: pts, line: line, owner: ownerOfPlayer(pid) });
+    });
+    if (!players.length) return;
+    players.sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
+
+    L.plays[id] = {
+      id: id, ts: ts, desc: desc, game: String(p.game_id || ''),
+      q: md.quarter_name || '', team: md.team || '', opp: md.opponent || '',
+      clock: (md.time_remaining_minutes != null)
+        ? md.time_remaining_minutes + ':' + String(md.time_remaining_seconds == null ? 0 : md.time_remaining_seconds).padStart(2, '0')
+        : '',
+      scoring: !!md.is_scoring_play,
+      players: players
     };
   });
+
+  // Keep the feed bounded over a long slate.
+  const keys = Object.keys(L.plays);
+  if (keys.length > 600) {
+    keys.map(k => L.plays[k]).sort((a, b) => a.ts - b.ts)
+      .slice(0, keys.length - 600).forEach(e => { delete L.plays[e.id]; });
+  }
 }
 
-/* Sleeper side: the matchup score line, and the actual fantasy points.
-   ESPN only publishes touchdowns and field goals, so on its own the feed would miss a
-   nine-catch afternoon entirely. Sleeper's players_points is this league's own scoring,
-   already applied — diffing it between polls yields exact point changes for every rostered
-   player, not just the ones who reached the end zone. Where a change lines up with a scoring
-   play we just arrived at, the points are attached to that play instead of repeating it. */
+// The matchup score line — totals, which only the matchups endpoint gets right.
 async function liveLoadSleeper() {
   const L = state.live;
-  // currentNflWeek() falls back to week 1 until /state/nfl has loaded. Diffing a week-1
-  // snapshot against the real week would read every scored player as a fresh change, so
-  // wait for the real week rather than poison the baseline.
   if (!state.nflState) return;
   const wk = currentNflWeek();
   const m = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + wk).catch(() => null);
@@ -5828,114 +5837,43 @@ async function liveLoadSleeper() {
   const mine = myRosterId();
   const me = m.find(x => String(x.roster_id) === String(mine));
   const opp = me ? m.find(x => x.matchup_id === me.matchup_id && String(x.roster_id) !== String(mine)) : null;
-  L.sl = { week: wk, me: me || null, opp: opp || null, all: m };
-
-  const snap = {}, owner = {};
-  m.forEach(r => Object.keys(r.players_points || {}).forEach(pid => {
-    snap[pid] = r.players_points[pid];
-    owner[pid] = String(r.roster_id);
-  }));
-
-  // First poll just establishes a baseline — everything would look "new" otherwise. The
-  // same applies if the week rolls over mid-session: re-baseline instead of diffing.
-  if (!L.slSnap || L.slWeek !== wk) { L.slSnap = snap; L.slWeek = wk; return; }
-
-  const now = Date.now();
-  Object.keys(snap).forEach(pid => {
-    const delta = snap[pid] - (L.slSnap[pid] || 0);
-    if (Math.abs(delta) < 0.05) return;
-
-    // Did a scoring play we already show explain this? Then fill in its real points.
-    const recent = Object.keys(L.plays).map(k => L.plays[k])
-      .filter(p => now - p.ts < 180000)
-      .sort((a, b) => b.ts - a.ts);
-    let attached = false;
-    for (const p of recent) {
-      const c = p.credits.find(x => x.pid === pid && x.pts == null);
-      if (c) { c.pts = delta; attached = true; break; }
-    }
-    if (attached) return;
-
-    L.pts[pid + ':' + now] = {
-      id: pid + ':' + now, kind: 'points', ts: now, pid: pid,
-      owner: owner[pid] || ownerOfPlayer(pid), pts: delta,
-      team: (state.players[pid] || {}).team || ''
-    };
-  });
-  L.slSnap = snap;
+  L.sl = { week: wk, me: me || null, opp: opp || null };
 }
 
-async function liveTick(force) {
+async function liveTick() {
   const L = state.live;
   if (L.loading) return;
   L.loading = true;
   try {
-    const events = await liveFetchScoreboard();
-    L.games = events;
+    liveIngestPlays(await liveFetchPlays());
     L.err = null;
-
-    // Fetch a game's plays on first sight, and again whenever its score moves.
-    const jobs = [];
-    events.forEach(ev => {
-      const st = ((ev.status || {}).type || {}).state;
-      if (st === 'pre') return;
-      const comp = (ev.competitions || [])[0] || {};
-      const tally = (comp.competitors || []).map(c => c.score).join('-');
-      if (L.backfilled[ev.id] && L.scores[ev.id] === tally && !force) return;
-      L.scores[ev.id] = tally;
-      L.backfilled[ev.id] = 1;
-      jobs.push(liveLoadGame(ev).catch(() => {}));
-    });
-    await Promise.all(jobs);
-
-    L.lastAt = Date.now();
   } catch (e) {
     L.err = e.message || String(e);
   }
-
-  // Sleeper is polled on its own, outside the ESPN try: the points are the half of this
-  // feed that doesn't depend on ESPN, so an ESPN failure must not take them down with it.
-  // It's only ~3KB, so poll it every tick — Sleeper publishes in bursts roughly every
-  // 60-100s and this way a change shows up within a tick of being published rather than
-  // waiting out a separate timer of our own.
-  try {
-    await liveLoadSleeper();
-    L.slAt = Date.now();
-    L.slErr = null;
-  } catch (e) {
-    L.slErr = e.message || String(e);
-  }
-  // A whole Sunday of minute-by-minute point changes would grow without bound; the feed
-  // only ever shows the most recent slice, so drop the oldest beyond a generous cap.
-  const ptKeys = Object.keys(L.pts);
-  if (ptKeys.length > 500) {
-    ptKeys.map(k => L.pts[k]).sort((a, b) => a.ts - b.ts)
-      .slice(0, ptKeys.length - 500).forEach(e => { delete L.pts[e.id]; });
-  }
-
+  try { await liveLoadSleeper(); L.slErr = null; }
+  catch (e) { L.slErr = e.message || String(e); }
+  L.lastAt = Date.now();
   L.loading = false;
   if (viewActive('league', 'live')) livePaint();
 }
 
-function liveSetFilter(f) {
-  state.live.filter = f;
-  livePaint();
-}
+function liveSetFilter(f) { state.live.filter = f; livePaint(); }
 
 function renderLive() {
-  document.getElementById('mainContent').innerHTML = `
-    <div id="liveArea"><div class="status"><div class="spinner"></div><p>Checking for live games…</p></div></div>`;
+  document.getElementById('mainContent').innerHTML =
+    `<div id="liveArea"><div class="status"><div class="spinner"></div><p>Loading live plays…</p></div></div>`;
   liveStop();
-  liveTick(true);
+  liveTick();
   state.live.timer = setInterval(() => {
     if (!viewActive('league', 'live')) { liveStop(); return; }
-    liveTick(false);
+    // Don't burn data or battery polling a tab nobody is looking at.
+    if (document.hidden) return;
+    liveTick();
   }, LIVE_POLL_MS);
 }
 
 function liveMatchupRosters() {
-  const sl = state.live.sl;
-  const out = {};
+  const sl = state.live.sl, out = {};
   if (sl && sl.me) out[String(sl.me.roster_id)] = 1;
   if (sl && sl.opp) out[String(sl.opp.roster_id)] = 1;
   return out;
@@ -5945,48 +5883,33 @@ function livePaint() {
   const el = document.getElementById('liveArea');
   if (!el) return;
   const L = state.live;
-
-  // ESPN supplies the play descriptions; Sleeper supplies the points. If ESPN is down we
-  // say so and carry on with the points rather than blanking a feed that still half works.
-  const espnBanner = L.err
-    ? `<div class="error-msg">Play descriptions are unavailable right now (${escHtml(L.err)}).
-       Those come from ESPN; fantasy point updates below still come from Sleeper.</div>`
-    : '';
-
-  const inPlay = L.games.filter(g => (((g.status||{}).type||{}).state) === 'in');
-  const done = L.games.filter(g => (((g.status||{}).type||{}).state) === 'post');
   const mine = String(myRosterId() || '');
   const mset = liveMatchupRosters();
 
-  // One stream: scoring plays from ESPN and point changes from Sleeper, newest first by
-  // when they actually happened (ESPN carries a wallclock; Sleeper events are stamped when
-  // the change was seen).
-  const all = Object.keys(L.plays).map(k => L.plays[k])
-    .concat(Object.keys(L.pts).map(k => L.pts[k]))
-    .sort((a, b) => b.ts - a.ts);
-
-  const ownersOf = e => e.kind === 'points'
-    ? (e.owner ? [String(e.owner)] : [])
-    : e.credits.filter(c => c.owner).map(c => String(c.owner));
-
+  const all = Object.keys(L.plays).map(k => L.plays[k]).sort((a, b) => b.ts - a.ts);
+  const owners = e => e.players.filter(p => p.owner).map(p => String(p.owner));
   const keep = e => {
     if (L.filter === 'all') return true;
-    const own = ownersOf(e);
+    const own = owners(e);
     if (!own.length) return false;
     if (L.filter === 'rostered') return true;
     if (L.filter === 'mine') return own.indexOf(mine) !== -1;
     return own.some(o => mset[o]);
   };
-  const shown = all.filter(keep);
-
   const counts = {
     all: all.length,
-    rostered: all.filter(e => ownersOf(e).length).length,
-    mine: all.filter(e => ownersOf(e).indexOf(mine) !== -1).length,
-    matchup: all.filter(e => ownersOf(e).some(o => mset[o])).length
+    rostered: all.filter(e => owners(e).length).length,
+    mine: all.filter(e => owners(e).indexOf(mine) !== -1).length,
+    matchup: all.filter(e => owners(e).some(o => mset[o])).length
   };
+  const shown = all.filter(keep).slice(0, 120);
   const tab = (id, label) => `<button class="seg-btn ${L.filter === id ? 'active' : ''}"
       onclick="liveSetFilter('${id}')">${label} <span class="tb-meta">${counts[id]}</span></button>`;
+
+  // "In progress" = games that produced a play in the last ten minutes.
+  const cut = Date.now() - 600000;
+  const liveGames = {}; all.forEach(e => { if (e.ts > cut) liveGames[e.game] = 1; });
+  const nLive = Object.keys(liveGames).length;
 
   const sl = L.sl;
   let scoreLine = '';
@@ -5998,74 +5921,60 @@ function livePaint() {
       <span class="live-side ${lead >= 0 ? 'up' : ''}">${escHtml(teamName(sl.me.roster_id))} <b>${mp}</b></span>
       ${sl.opp ? `<span class="live-vs">vs</span>
         <span class="live-side ${lead < 0 ? 'up' : ''}"><b>${op}</b> ${escHtml(teamName(sl.opp.roster_id))}</span>` : ''}
-      <span class="tb-meta live-asof">week ${sl.week} · Sleeper totals, ~1×/min</span>
+      <span class="tb-meta live-asof">week ${sl.week} · league totals from Sleeper</span>
     </div>`;
   }
 
   const stamp = L.lastAt ? new Date(L.lastAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'}) : '';
   const head = `<div class="live-head">
-      <span class="live-dot ${inPlay.length ? 'on' : ''}"></span>
-      <b>${inPlay.length ? inPlay.length + ' game' + (inPlay.length === 1 ? '' : 's') + ' in progress' : 'No games in progress'}</b>
-      <span class="tb-meta">${done.length ? done.length + ' final · ' : ''}updated ${escHtml(stamp)}</span>
-      <span class="tb-meta live-diag">${L.slErr
-        ? 'Sleeper: ' + escHtml(L.slErr)
-        : (L.slSnap ? Object.keys(L.slSnap).length + ' players tracked · ' +
-            Object.keys(L.pts).length + ' point update' + (Object.keys(L.pts).length === 1 ? '' : 's')
-          : 'Sleeper: connecting…')}</span>
+      <span class="live-dot ${nLive ? 'on' : ''}"></span>
+      <b>${nLive ? nLive + ' game' + (nLive === 1 ? '' : 's') + ' in progress' : 'No games in progress'}</b>
+      <span class="tb-meta">updated ${escHtml(stamp)} · every ${LIVE_POLL_MS / 1000}s</span>
+      ${L.err ? `<span class="tb-meta live-diag">feed error: ${escHtml(L.err)}</span>` : ''}
     </div>`;
 
   const ago = ts => {
-    const s2 = Math.max(0, Math.round((Date.now() - ts) / 1000));
-    if (s2 < 60) return s2 + 's ago';
-    const m2 = Math.round(s2 / 60);
+    const n = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (n < 60) return n + 's ago';
+    const m2 = Math.round(n / 60);
     return m2 < 60 ? m2 + 'm ago' : Math.round(m2 / 60) + 'h ago';
   };
-  const ptsTag = v => v == null ? '' :
-    `<span class="live-pts ${v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${v.toFixed(2)}</span>`;
+  const ptsTag = v => `<span class="live-pts ${v < 0 ? 'neg' : (v ? '' : 'zero')}">${v > 0 ? '+' : ''}${v.toFixed(2)}</span>`;
 
   let body;
   if (!all.length) {
-    body = `<div class="empty">${inPlay.length
-      ? 'No scoring yet today.'
-      : 'Nothing to show — the feed fills in once games kick off.'}</div>`;
+    body = `<div class="empty">No plays yet — this fills in as games are played.</div>`;
   } else if (!shown.length) {
-    body = `<div class="empty">No scores match this filter yet.</div>`;
+    body = `<div class="empty">No plays match this filter yet.</div>`;
   } else {
-    body = `<div class="list-stack">` + shown.slice(0, 150).map(e => {
-      if (e.kind === 'points') {
-        const own = e.owner ? teamName(e.owner) : 'free agent';
-        const hot = String(e.owner) === mine;
-        const pos = (state.players[e.pid] || {}).position || '';
-        return `<div class="live-row ${hot ? 'hot' : ''}">
-          <div class="live-when"><b>${ptsTag(e.pts)}</b><span>${escHtml(ago(e.ts))}</span></div>
-          <div class="live-main">
-            <div class="live-text">${e.pid ? pLink(e.pid) : ''}
-              <span class="tb-meta">${escHtml([pos, e.team].filter(Boolean).join(' · '))}</span></div>
-            <div class="live-meta"><span class="live-own ${hot ? 'me' : (mset[String(e.owner)] ? 'opp' : '')}">${escHtml(own)}</span></div>
-          </div>
+    body = `<div class="list-stack">` + shown.map(e => {
+      const hot = e.players.some(p => String(p.owner) === mine);
+      const rows = e.players.map(p => {
+        const pl = state.players[p.pid] || {};
+        const own = p.owner ? teamName(p.owner) : 'free agent';
+        const cls = String(p.owner) === mine ? 'me' : (p.owner && mset[String(p.owner)] ? 'opp' : '');
+        return `<div class="live-pl">
+          ${ptsTag(p.pts)}
+          <span class="live-plname">${pLink(p.pid)}</span>
+          <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}</span>
+          <span class="live-own ${cls}">${escHtml(own)}</span>
         </div>`;
-      }
-      const tags = e.credits.map(c => {
-        if (!c.pid) return `<span class="tb-meta">${escHtml(c.name)}</span>`;
-        const own = c.owner ? teamName(c.owner) : 'free agent';
-        const cls = String(c.owner) === mine ? 'live-own me' : (c.owner && mset[String(c.owner)] ? 'live-own opp' : 'live-own');
-        return `<span class="${cls}">${pLink(c.pid)} ${ptsTag(c.pts)}<span class="tb-meta"> ${escHtml(c.role)} · ${escHtml(own)}</span></span>`;
       }).join('');
-      const hot = e.credits.some(c => String(c.owner) === mine);
-      return `<div class="live-row ${hot ? 'hot' : ''}">
-        <div class="live-when"><b>Q${e.period}</b><span>${escHtml(e.clock)}</span></div>
+      return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''}">
+        <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span></div>
         <div class="live-main">
-          <div class="live-text">${escHtml(e.text)}</div>
-          <div class="live-meta"><span class="tb-meta">${escHtml(e.game)} · ${escHtml(ago(e.ts))}</span>${tags}</div>
+          <div class="live-text">${escHtml(e.desc)}</div>
+          <div class="live-meta"><span class="tb-meta">${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''} · ${escHtml(ago(e.ts))}</span></div>
+          ${rows}
         </div>
       </div>`;
     }).join('') + `</div>`;
   }
 
-  el.innerHTML = espnBanner + head + scoreLine +
+  el.innerHTML = head + scoreLine +
     `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}</div>` +
     body +
-    `<div class="tb-meta" style="margin-top:12px">Touchdowns and field goals come from ESPN with the game clock, usually within a minute. Every other fantasy point — catches, yardage — comes from Sleeper's own scoring, which refreshes about once a minute, so those entries are grouped per refresh rather than per play.</div>`;
+    `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
 }
 
 function renderPlayers() {
@@ -6502,7 +6411,6 @@ function applyLeagueChange() {
   state = freshState();
   state.notesUnlocked = notesUnlocked;
   state.activeTab = 'draft';
-  _liveNameIdx = null;   // rebuilt from the new league's player pool
   renderNav();
 
   init();
