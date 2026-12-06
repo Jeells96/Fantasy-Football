@@ -6976,16 +6976,19 @@ async function loadMyTeamScores(rid, quiet) {
   const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
   if (!m && !roster) { target.innerHTML = '<div class="empty">No roster found.</div>'; return; }
 
-  // Same slot labels the News view uses, so the two read identically.
-  const slots = (state.league && state.league.roster_positions || [])
-    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI')
-    .map(x => ({ SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' })[x] || x);
+  /* Grouped the same way the News view groups: starters in lineup order, bench by
+     position, then IR, then the taxi squad last. The bench used to come out in whatever
+     order Sleeper returned the roster. */
+  const LU = rosterLineup(rid);
   const starters = ((m && m.starters) || []).map(String);
-  const onRoster = ((m && m.players) || (roster && roster.players) || []).map(String);
-  const bench = onRoster.filter(pid => pid && pid !== '0' && starters.indexOf(pid) === -1);
+  const onRoster = ((m && m.players) || (roster && roster.players) || []).map(String)
+    .filter(pid => pid && pid !== '0');
+  const G = LU.split(onRoster.filter(pid => starters.indexOf(pid) === -1));
 
   const pts = pid => livePointsFor(pid, ((m && m.players_points) || {})[pid]);
-  const row = (pid, slot) => {
+  const row = (pid, slotArg) => {
+    const slot = slotArg != null ? slotArg
+      : (state.players[String(pid)] || {}).position || '';
     if (!pid || pid === '0') {
       return `<div class="ms-row"><span class="ms-slot">${escHtml(slot || '')}</span>
         <span class="ms-name tb-meta">empty</span><span class="ms-num"></span><span class="ms-sub"></span></div>`;
@@ -7021,11 +7024,16 @@ async function loadMyTeamScores(rid, quiet) {
         ? (ytp.length ? ytp.length + ' yet to play: ' + escHtml(ytp.join(', ')) : 'all starters done')
         : 'no matchup this week'}</span>
     </div>`;
+  const section = (title, pids, emptyText) =>
+    `<div class="ms-sec">${title} <span class="tb-meta">${pids.length}</span></div><div class="ms-list">` +
+    (pids.length ? pids.map(pid => row(pid)).join('') : `<div class="empty">${emptyText}</div>`) + `</div>`;
+
   html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
-    (starters.length ? starters.map((pid, i) => row(pid, slots[i])).join('')
+    (starters.length ? starters.map(pid => row(pid, LU.slotOf[pid] || '')).join('')
                      : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
-  html += `<div class="ms-sec">Bench <span class="tb-meta">${bench.length}</span></div><div class="ms-list">` +
-    (bench.length ? bench.map(pid => row(pid, '')).join('') : '<div class="empty">Bench is empty.</div>') + `</div>`;
+  html += section('Bench', G.bench, 'Bench is empty.');
+  if (G.ir.length) html += section('Injured reserve', G.ir, '');
+  if (G.taxi.length) html += section('Taxi squad', G.taxi, '');
   html += `<div class="tb-meta" style="margin-top:10px">Big figure is live points, the small one is Sleeper's projection for the week. A dash means the game hasn't kicked off.</div>`;
   target.innerHTML = html;
 
@@ -7171,8 +7179,12 @@ async function loadMyTeam(rid) {
 }
 
 // Split out from the loader so hiding a player repaints without refetching anything.
-/* The lineup this week: starters with their slot labels, then the bench. Scores and News
-   both lay out from this, so the two views read identically. */
+/* How a roster reads, in one place, so Scores and News are laid out identically:
+   starters in lineup order, then the bench by position, then injured reserve, then the
+   taxi squad at the very bottom. IR and taxi come off the roster itself (reserve/taxi),
+   not the matchup, since a player can sit there in any week. */
+const LINEUP_POS_PRI = { QB:0, RB:1, WR:2, TE:3, K:4, DEF:5 };
+
 function rosterLineup(rid) {
   const wk = currentNflWeek();
   const SLOT_SHORT = { SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' };
@@ -7183,7 +7195,46 @@ function rosterLineup(rid) {
   ((m && m.starters) || []).forEach((pid, i) => {
     if (pid && pid !== '0' && slotOf[String(pid)] == null) slotOf[String(pid)] = slots[i] || '';
   });
-  return { slotOf: slotOf, isStarter: pid => slotOf[String(pid)] != null };
+  const startIdx = {};
+  ((m && m.starters) || []).forEach((pid, i) => {
+    if (pid && pid !== '0' && startIdx[String(pid)] == null) startIdx[String(pid)] = i;
+  });
+
+  const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
+  const irSet = {}, taxiSet = {};
+  ((roster && roster.reserve) || []).forEach(x => irSet[String(x)] = 1);
+  ((roster && roster.taxi) || []).forEach(x => taxiSet[String(x)] = 1);
+
+  let MV = null;
+  try { MV = buildValueModel(); } catch (e) {}
+  const val = pid => MV ? MV.dynValue(pid) : 0;
+  const pri = pid => {
+    const v = LINEUP_POS_PRI[(state.players[String(pid)] || {}).position];
+    return v == null ? 9 : v;
+  };
+  const byPos = (a, b) => pri(a) - pri(b) || val(b) - val(a);
+
+  const isStarter = pid => slotOf[String(pid)] != null;
+  const isIR = pid => !!irSet[String(pid)] && !isStarter(pid);
+  const isTaxi = pid => !!taxiSet[String(pid)] && !isStarter(pid);
+
+  // Split any list of players into the four groups, each in its own reading order.
+  const split = pids => {
+    const g = { starters: [], bench: [], ir: [], taxi: [] };
+    pids.forEach(pid => {
+      pid = String(pid);
+      if (isStarter(pid)) g.starters.push(pid);
+      else if (isTaxi(pid)) g.taxi.push(pid);
+      else if (isIR(pid)) g.ir.push(pid);
+      else g.bench.push(pid);
+    });
+    g.starters.sort((a, b) => startIdx[a] - startIdx[b]);
+    g.bench.sort(byPos); g.ir.sort(byPos); g.taxi.sort(byPos);
+    return g;
+  };
+
+  return { slotOf: slotOf, isStarter: isStarter, isIR: isIR, isTaxi: isTaxi,
+           byPos: byPos, split: split };
 }
 
 function paintMyTeamNews() {
@@ -7202,19 +7253,22 @@ function paintMyTeamNews() {
   if (data.error) html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
 
   const ordered = data.ordered || [];
-  const live = ordered.filter(pid => !newsIsHidden(pid));
   const hidden = ordered.filter(pid => newsIsHidden(pid));
-  const starters = live.filter(LU.isStarter);
-  const bench = live.filter(pid => !LU.isStarter(pid));
+  const G = LU.split(ordered.filter(pid => !newsIsHidden(pid)));
+
+  const section = (title, pids, emptyText) =>
+    `<div class="ms-sec">${title} <span class="tb-meta">${pids.length}</span></div><div class="ms-list">` +
+    (pids.length ? pids.map(entry).join('') : `<div class="empty">${emptyText}</div>`) + `</div>`;
 
   if (!ordered.length) {
     html += `<div class="empty">No roster players found.</div>`;
   } else {
     html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
-      (starters.length ? starters.map(entry).join('') : '<div class="empty">No lineup set for this week.</div>') +
-      `</div>`;
-    html += `<div class="ms-sec">Bench <span class="tb-meta">${bench.length}</span></div><div class="ms-list">` +
-      (bench.length ? bench.map(entry).join('') : '<div class="empty">Bench is empty.</div>') + `</div>`;
+      (G.starters.length ? G.starters.map(entry).join('')
+                         : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
+    html += section('Bench', G.bench, 'Bench is empty.');
+    if (G.ir.length) html += section('Injured reserve', G.ir, '');
+    if (G.taxi.length) html += section('Taxi squad', G.taxi, '');
     if (hidden.length) {
       html += `<div class="ms-sec">Hidden <span class="tb-meta">${hidden.length}</span></div>` +
         `<div class="ms-list mt-hidden">` + hidden.map(entry).join('') + `</div>`;
