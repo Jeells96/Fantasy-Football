@@ -3025,7 +3025,9 @@ function coachPicks(rosterId) {
       tier: tier,
       value: p.exactSlot ? pickValue(p.year, p.round, overall, nt) : estimatedValue
     };
-  }).sort((a,b) => b.value - a.value);
+  // Picks stay grouped by year wherever they're listed — every 2027 pick, then every 2028 —
+  // with the most valuable first inside each year.
+  }).sort((a,b) => Number(a.year) - Number(b.year) || b.value - a.value || a.round - b.round);
 }
 
 function optimalLineup(playerIds, M) {
@@ -3438,7 +3440,8 @@ function findTrades(meId, league, limit) {
   const out = [];
 
   const myPlayers = surplusPlayers(me, M).slice(0, 8);
-  const myPicks = me.picks.filter(p => p.value > 700).slice(0, 9);
+  const byValue = (a, b) => b.value - a.value;   // suggestions pick the best, not the soonest
+  const myPicks = me.picks.filter(p => p.value > 700).slice().sort(byValue).slice(0, 9);
   const giveOptions = combosOf(
     myPlayers.map(x => ({ t:'p', x })).concat(myPicks.map(x => ({ t:'k', x }))), 3);
 
@@ -3447,7 +3450,7 @@ function findTrades(meId, league, limit) {
     const other = league.teams[otherId];
 
     const theirPlayers = surplusPlayers(other, M).filter(p => teamWants(me, p, M)).slice(0, 6);
-    const theirPicks = other.picks.filter(p => p.value > 1500).slice(0, 2);
+    const theirPicks = other.picks.filter(p => p.value > 1500).slice().sort(byValue).slice(0, 2);
     const getOptions = combosOf(
       theirPlayers.map(x => ({ t:'p', x })).concat(theirPicks.map(x => ({ t:'k', x }))), 2);
 
