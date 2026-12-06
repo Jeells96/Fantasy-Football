@@ -1064,6 +1064,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-plname { font-size:.86rem; font-weight:600; }
 .live-pl .live-own { margin-left:auto; }
 .live-pts.zero { color:var(--muted); }
+.live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
+  padding:1px 5px; border:1px solid transparent; }
+.live-slot.start { color:var(--green); border-color:rgba(74,232,160,.45); background:rgba(74,232,160,.1); }
+.live-slot.bench { color:var(--muted); border-color:var(--border); }
+.live-toggle { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
+.live-toggle .seg-btn { flex:0 0 auto; border:1px solid var(--border); border-radius:9px; padding:7px 13px; }
 .live-sub { font-size:.8rem; color:var(--text); opacity:.82; margin-top:4px; overflow-wrap:anywhere; }
 .live-subq { font-family:'DM Mono',monospace; font-size:.66rem; color:var(--accent); margin-right:6px; }
 .live-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--green); }
@@ -1388,10 +1394,13 @@ function setMyTeam(rid) {
 // Team Analyzer, and the first team in the Trade Builder.
 function myRosterId() {
   const has = rid => state.rosters.some(r => String(r.roster_id) === String(rid));
-  const stored = state.myTeam || getStoredMyTeam();
-  if (stored && has(stored)) return String(stored);
+  // The Sleeper account this app is built around is the source of truth. A stored value is
+  // only a fallback for when that lookup fails — it used to win, so opening someone else's
+  // roster in My Team quietly reassigned who "you" were for the whole app.
   const byUser = state.myUserId && state.rosters.find(r => String(r.owner_id) === String(state.myUserId));
   if (byUser) return String(byUser.roster_id);
+  const stored = state.myTeam || getStoredMyTeam();
+  if (stored && has(stored)) return String(stored);
   const byName = state.rosters.find(r => teamName(r.roster_id) === 'Jaren');
   return String(byName ? byName.roster_id : (state.rosters[0] ? state.rosters[0].roster_id : ''));
 }
@@ -1411,6 +1420,7 @@ function freshState() {
     personByUserId:{},
     myUserId:'',
     myTeam:getStoredMyTeam(),
+    newsRoster:'',
     alBench:(function(){ try { return localStorage.getItem('ff.alBench') === '1'; } catch(e) { return false; } })(),
     alBenchN:(function(){ try { return parseInt(localStorage.getItem('ff.alBenchN'), 10) || 1; } catch(e) { return 1; } })(),
     alFocus:(function(){ try { return localStorage.getItem('ff.alFocus') || ''; } catch(e) { return ''; } })(),
@@ -1445,8 +1455,9 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
-    live:{ plays:{}, sl:null, filter:'all', err:null, slErr:null,
-           timer:null, lastAt:0, loading:false },
+    live:{ plays:{}, sl:null, starters:null, filter:'all', err:null, slErr:null,
+           timer:null, lastAt:0, loading:false,
+           startersOnly:(function(){ try { return localStorage.getItem('ff.liveStarters') === '1'; } catch(e) { return false; } })() },
     // Trade builder: does tapping a player add it to the deal, or open its card?
     tbTap:(function(){ try { return localStorage.getItem('ff.tbTap') === 'view' ? 'view' : 'add'; } catch(e) { return 'add'; } })(),
     playerStats:{},
@@ -5838,6 +5849,14 @@ async function liveLoadSleeper() {
   const me = m.find(x => String(x.roster_id) === String(mine));
   const opp = me ? m.find(x => x.matchup_id === me.matchup_id && String(x.roster_id) !== String(mine)) : null;
   L.sl = { week: wk, me: me || null, opp: opp || null };
+
+  // Who is actually in a lineup this week — rebuilt every poll, since it changes weekly
+  // (and mid-week, when someone sets their lineup).
+  const starters = {};
+  m.forEach(r => (r.starters || []).forEach(pid => {
+    if (pid && pid !== '0') starters[String(pid)] = String(r.roster_id);
+  }));
+  L.starters = starters;
 }
 
 async function liveTick() {
@@ -5858,6 +5877,13 @@ async function liveTick() {
 }
 
 function liveSetFilter(f) { state.live.filter = f; livePaint(); }
+
+function liveToggleStarters() {
+  const L = state.live;
+  L.startersOnly = !L.startersOnly;
+  try { localStorage.setItem('ff.liveStarters', L.startersOnly ? '1' : '0'); } catch(e) {}
+  livePaint();
+}
 
 function renderLive() {
   document.getElementById('mainContent').innerHTML =
@@ -5886,6 +5912,10 @@ function livePaint() {
   const mine = String(myRosterId() || '');
   const mset = liveMatchupRosters();
 
+  // A player is "starting" if they're in their own roster's lineup for this week.
+  const startMap = L.starters || {};
+  const isStarter = p => !!(p.owner && startMap[p.pid] === String(p.owner));
+
   const all = Object.keys(L.plays).map(k => L.plays[k]).sort((a, b) => b.ts - a.ts);
   const owners = e => e.players.filter(p => p.owner).map(p => String(p.owner));
   const keep = e => {
@@ -5902,7 +5932,12 @@ function livePaint() {
     mine: all.filter(e => owners(e).indexOf(mine) !== -1).length,
     matchup: all.filter(e => owners(e).some(o => mset[o])).length
   };
-  const shown = all.filter(keep).slice(0, 120);
+
+  // "Starters only" hides benched players' lines, and any play left with nobody to show.
+  const visible = e => L.startersOnly ? e.players.filter(isStarter) : e.players;
+  const shown = all.filter(e => keep(e) && (!L.startersOnly || visible(e).length)).slice(0, 120);
+  const benchHidden = L.startersOnly
+    ? all.filter(keep).length - all.filter(e => keep(e) && visible(e).length).length : 0;
   const tab = (id, label) => `<button class="seg-btn ${L.filter === id ? 'active' : ''}"
       onclick="liveSetFilter('${id}')">${label} <span class="tb-meta">${counts[id]}</span></button>`;
 
@@ -5948,14 +5983,18 @@ function livePaint() {
     body = `<div class="empty">No plays match this filter yet.</div>`;
   } else {
     body = `<div class="list-stack">` + shown.map(e => {
-      const hot = e.players.some(p => String(p.owner) === mine);
-      const rows = e.players.map(p => {
+      const vis = visible(e);
+      const hot = vis.some(p => String(p.owner) === mine);
+      const rows = vis.map(p => {
         const pl = state.players[p.pid] || {};
         const own = p.owner ? teamName(p.owner) : 'free agent';
         const cls = String(p.owner) === mine ? 'me' : (p.owner && mset[String(p.owner)] ? 'opp' : '');
+        const slot = !p.owner ? '' : (isStarter(p)
+          ? '<span class="live-slot start">START</span>'
+          : '<span class="live-slot bench">BENCH</span>');
         return `<div class="live-pl">
           ${ptsTag(p.pts)}
-          <span class="live-plname">${pLink(p.pid)}</span>
+          <span class="live-plname">${pLink(p.pid)}</span>${slot}
           <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}</span>
           <span class="live-own ${cls}">${escHtml(own)}</span>
         </div>`;
@@ -5973,6 +6012,11 @@ function livePaint() {
 
   el.innerHTML = head + scoreLine +
     `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}</div>` +
+    `<div class="live-toggle">
+       <button class="seg-btn ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()">
+         ${L.startersOnly ? '✓ ' : ''}Starters only</button>
+       ${benchHidden ? `<span class="tb-meta">${benchHidden} bench-only play${benchHidden === 1 ? '' : 's'} hidden</span>` : ''}
+     </div>` +
     body +
     `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
 }
@@ -6106,20 +6150,24 @@ function escJs(s) {
 // Which team is "yours" is saved locally and defaults to your Sleeper account's team; it
 // also drives the Team Analyzer and the first team in the Trade Builder.
 function renderNews() {
-  const rid = myRosterId();
+  const me = myRosterId();
+  const rid = (state.newsRoster && state.rosters.some(r => String(r.roster_id) === String(state.newsRoster)))
+    ? String(state.newsRoster) : me;
 
   const options = state.rosters
     .map(r => String(r.roster_id))
     .sort((a,b) => teamName(a).localeCompare(teamName(b)))
-    .map(x => `<option value="${x}" ${String(x) === String(rid) ? 'selected' : ''}>${teamName(x)}</option>`)
+    .map(x => `<option value="${x}" ${String(x) === String(rid) ? 'selected' : ''}>${teamName(x)}${String(x) === String(me) ? ' (you)' : ''}</option>`)
     .join('');
 
   document.getElementById('mainContent').innerHTML = `
     <div class="year-selector">
-      <span class="section-label" style="margin:0;">My Team</span>
+      <span class="section-label" style="margin:0;">${String(rid) === String(me) ? 'My Team' : 'Viewing'}</span>
       <select class="year-select" onchange="selectMyTeam(this.value)">${options}</select>
     </div>
-    <div class="coach-sub">Your roster grouped by position with each player's latest news, then your draft picks. Pick a different team above to set which one is yours (saved on this device).</div>
+    <div class="coach-sub">${String(rid) === String(me)
+      ? 'Your roster grouped by position with each player\'s latest news, then your draft picks. Choosing another manager above just looks at their team — it doesn\'t change who you are.'
+      : 'Viewing ' + escHtml(teamName(rid)) + '. Switch back to ' + escHtml(teamName(me)) + ' (you) above.'}</div>
     <div id="myTeamArea">
       <div class="status"><div class="spinner"></div><p>Loading your team...</p></div>
     </div>
@@ -6129,8 +6177,9 @@ function renderNews() {
 }
 
 // Selecting a team here sets "my team" everywhere (saved locally).
+// Viewing another manager's roster here is browsing, not a change of identity.
 function selectMyTeam(rid) {
-  setMyTeam(rid);
+  state.newsRoster = rid ? String(rid) : '';
   renderNews();
 }
 
@@ -6216,7 +6265,7 @@ async function loadMyTeam(rid) {
     }
   }
 
-  if (s !== state || !viewActive('teams', 'myteam') || String(myRosterId()) !== String(rid)) return;
+  if (s !== state || !viewActive('teams', 'myteam')) return;
 
   const target = document.getElementById('myTeamArea');
   if (!target) return;
