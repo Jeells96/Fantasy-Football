@@ -1067,6 +1067,28 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-day { color:var(--text); font-family:'DM Mono',monospace; }
 .live-proj { display:block; font-family:'DM Mono',monospace; font-size:.66rem; color:var(--muted); }
 .live-pick { margin-bottom:8px; }
+/* ---------- matchup detail ---------- */
+.mc-head { display:flex; align-items:flex-start; gap:10px; margin-bottom:6px; }
+.mc-team { flex:1 1 0; min-width:0; }
+.mc-name { display:flex; align-items:center; gap:6px; font-weight:600; font-size:.92rem; overflow-wrap:anywhere; }
+.mc-pts { font-family:'Bebas Neue',sans-serif; font-size:1.9rem; letter-spacing:1px; line-height:1.1; }
+.mc-proj { font-family:'DM Mono',monospace; font-size:.72rem; color:var(--muted); }
+.mc-vs { flex:none; font-family:'DM Mono',monospace; font-size:.7rem; color:var(--muted); padding-top:26px; }
+.mc-rows { display:flex; flex-direction:column; gap:7px; }
+.mc-row { display:flex; align-items:stretch; gap:8px; background:var(--card);
+  border:1px solid var(--border); border-radius:10px; padding:9px 10px; }
+.mc-side { flex:1 1 0; min-width:0; }
+.mc-side.empty { display:flex; align-items:center; justify-content:center; }
+.mc-pl { font-weight:600; font-size:.86rem; overflow-wrap:anywhere; }
+.mc-score { display:flex; align-items:baseline; gap:6px; margin-top:2px; }
+.mc-score b { font-family:'DM Mono',monospace; font-size:1rem; }
+.mc-game.done { color:var(--muted); }
+.mc-game.live { color:var(--green); }
+.mc-stats { margin-top:2px; }
+.mc-slot { flex:none; width:46px; display:flex; align-items:center; justify-content:center;
+  font-family:'DM Mono',monospace; font-size:.6rem; letter-spacing:.5px; color:var(--muted);
+  background:rgba(255,255,255,.04); border-radius:7px; text-align:center; overflow-wrap:anywhere; }
+.matchup-row { cursor:pointer; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
   padding:1px 5px; border:1px solid transparent; }
 .live-slot.start { color:var(--green); border-color:rgba(74,232,160,.45); background:rgba(74,232,160,.1); }
@@ -1434,6 +1456,8 @@ function freshState() {
     nflState:null,
     projections:null,
     projectionsLoading:false,
+    gameState:null,
+    weekStats:null,
     availableYears:[],
     selectedDraftYear:null,
     selectedWeek:null,
@@ -5554,7 +5578,7 @@ async function loadMatchups(week) {
     }
   }
 
-  try { await loadProjections(week); } catch (e) {}
+  try { await Promise.all([loadProjections(week), loadScores(week), loadWeekStats(week)]); } catch (e) {}
 
   // The user may have changed league, tab, or week while we were fetching.
   if (s !== state || !viewActive('league', 'matchups') || state.selectedWeek !== week) return;
@@ -5593,9 +5617,9 @@ async function loadMatchups(week) {
     pair.forEach(m => {
       const isWinner = scored && (m.points || 0) === top && pair.filter(x => (x.points || 0) === top).length === 1;
 
-      const proj = projForStarters(m.starters);
+      const proj = projFinalForRoster(m);
       html += `
-        <div class="matchup-row ${isWinner ? 'winner' : ''}">
+        <div class="matchup-row ${isWinner ? 'winner' : ''}" onclick="openMatchup('${m.roster_id}')">
           <span class="team-with-avatar">${avatarHtml(m.roster_id)}${teamLink(m.roster_id)}</span>
           <span class="matchup-points">${(m.points || 0).toFixed(2)}${
             proj ? `<span class="live-proj">proj ${proj.toFixed(1)}</span>` : ''}</span>
@@ -5749,6 +5773,119 @@ function txCardHtml(t) {
 
 /* Players: search any NFL player and open their full league history. With no query it falls
    back to what's trending across Sleeper, so the view is useful before you type anything. */
+/* ---------- NFL game state + official weekly stats ----------
+   Needed to turn a static weekly projection into the live projected final Sleeper shows:
+   a player who has finished contributes what they actually scored, one who hasn't kicked
+   off yet contributes their whole projection, and one mid-game contributes what they have
+   plus a share of the projection scaled by how much game is left. */
+async function loadScores(week) {
+  const s = state;
+  const r = await fetchGraphQL('{scores(sport:"nfl",season:"' +
+    ((s.nflState && s.nflState.season) || (s.league && s.league.season)) +
+    '",season_type:"regular",week:' + week + '){game_id status metadata}}');
+  const byTeam = {};
+  ((r && r.data && r.data.scores) || []).forEach(g => {
+    const md = g.metadata || {};
+    const q = Number(md.quarter_num || 0);
+    let left = 1;
+    if (g.status === 'complete') left = 0;
+    else if (g.status === 'in_game') {
+      const tr = String(md.time_remaining || '0:00').split(':');
+      const secs = (Number(tr[0]) || 0) * 60 + (Number(tr[1]) || 0);
+      left = Math.max(0, Math.min(1, ((4 - Math.min(q, 4)) * 900 + secs) / 3600));
+    }
+    const info = { status: g.status, left: left, q: md.quarter || '', clock: md.time_remaining || '',
+      home: md.home_team, away: md.away_team, kickoff: md.date_time,
+      homeScore: ['1','2','3','4'].reduce((t,n)=>t+(Number(md['home_score_quarter'+n])||0),0) + (Number(md.home_score_overtime)||0),
+      awayScore: ['1','2','3','4'].reduce((t,n)=>t+(Number(md['away_score_quarter'+n])||0),0) + (Number(md.away_score_overtime)||0) };
+    if (md.home_team) byTeam[md.home_team] = info;
+    if (md.away_team) byTeam[md.away_team] = info;
+  });
+  if (s === state) s.gameState = { week: String(week), byTeam: byTeam };
+  return s.gameState;
+}
+
+async function loadWeekStats(week) {
+  const s = state;
+  if (s.weekStats && String(s.weekStats.week) === String(week)) return s.weekStats;
+  try {
+    const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+    const d = await fetchJSON(API + '/stats/nfl/regular/' + season + '/' + week);
+    if (s === state) s.weekStats = { week: String(week), byId: d || {} };
+  } catch (e) {
+    if (s === state) s.weekStats = { week: String(week), byId: {} };
+  }
+  return s.weekStats;
+}
+
+function gameFor(pid) {
+  const tm = (state.players[String(pid)] || {}).team;
+  const gs = state.gameState;
+  if (!tm || !gs) return null;
+  const fix = { WSH: 'WAS' };
+  return gs.byTeam[fix[tm] || tm] || gs.byTeam[tm] || null;
+}
+
+// What this player is on course to finish the week with.
+function projFinal(pid, actual) {
+  const g = gameFor(pid);
+  const proj = projPoints(pid);
+  if (!g) return actual || 0;                       // bye or unknown — only what they have
+  if (g.status === 'complete') return actual || 0;
+  if (g.status === 'pre_game') return proj;
+  return (actual || 0) + proj * g.left;             // mid-game: what's banked plus what's left
+}
+
+function projFinalForRoster(m) {
+  const pp = (m && m.players_points) || {};
+  return (m && m.starters || []).filter(x => x && x !== '0')
+    .reduce((t, pid) => t + projFinal(pid, pp[pid] || 0), 0);
+}
+
+function yetToPlay(m) {
+  const out = [];
+  (m && m.starters || []).forEach(pid => {
+    if (!pid || pid === '0') return;
+    const g = gameFor(pid);
+    if (g && g.status === 'pre_game') out.push((state.players[pid] || {}).position || '?');
+  });
+  return out;
+}
+
+// The stat line Sleeper prints under a player, from the official weekly stats.
+function statLineFor(pid) {
+  const st = (state.weekStats && state.weekStats.byId[String(pid)]) || null;
+  if (!st) return '';
+  const pos = (state.players[String(pid)] || {}).position;
+  const n = k => st[k] || 0;
+  const bits = [];
+  if (pos === 'QB' || n('pass_att')) {
+    if (n('pass_att')) bits.push(n('pass_cmp') + '/' + n('pass_att') + ' CMP, ' + n('pass_yd') + ' YD');
+    if (n('pass_td')) bits.push(n('pass_td') + ' TD');
+    if (n('pass_int')) bits.push(n('pass_int') + ' INT');
+  }
+  if (n('rush_att')) bits.push(n('rush_att') + ' CAR, ' + n('rush_yd') + ' YD' + (n('rush_td') ? ', ' + n('rush_td') + ' TD' : ''));
+  if (n('rec_tgt') || n('rec')) bits.push(n('rec') + '/' + n('rec_tgt') + ' REC, ' + n('rec_yd') + ' YD' + (n('rec_td') ? ', ' + n('rec_td') + ' TD' : ''));
+  if (n('fum_lost')) bits.push(n('fum_lost') + ' FUM');
+  return bits.join(', ');
+}
+
+// "W 33-20 @ NO" / "Q2 13:30 vs LAC" / "Sun 5:20 PM @ PIT"
+function gameLineFor(pid) {
+  const g = gameFor(pid);
+  if (!g) return 'BYE';
+  const tm = (state.players[String(pid)] || {}).team;
+  const home = g.home === tm;
+  const vs = (home ? 'vs ' : '@ ') + (home ? g.away : g.home);
+  if (g.status === 'pre_game') {
+    const d = g.kickoff ? new Date(g.kickoff) : null;
+    return (d ? d.toLocaleString([], { weekday:'short', hour:'numeric', minute:'2-digit' }) : 'Scheduled') + ' ' + vs;
+  }
+  const mine = home ? g.homeScore : g.awayScore, thr = home ? g.awayScore : g.homeScore;
+  if (g.status === 'complete') return (mine > thr ? 'W ' : mine < thr ? 'L ' : 'T ') + mine + '-' + thr + ' ' + vs;
+  return 'Q' + g.q + ' ' + g.clock + ' · ' + mine + '-' + thr + ' ' + vs;
+}
+
 /* ---------- Sleeper projections ----------
    Sleeper publishes a weekly projection per player. Fetched once per week and cached, it
    gives every matchup a projected total alongside the live one. Players with no projection
@@ -5769,20 +5906,103 @@ async function loadProjections(week) {
   return s.projections;
 }
 
-// Projected points for one player, read in this league's scoring format.
+/* Projected points for one player. The feed's own pts_ppr is a generic PPR figure and can
+   be half a point out; running the projected stats through this league's scoring settings
+   reproduces Sleeper's displayed projection exactly, bonuses included. */
 function projPoints(pid) {
   const pr = state.projections && state.projections.byId[String(pid)];
   if (!pr) return 0;
-  const sc = state.league && state.league.scoring_settings;
-  const rec = sc && sc.rec != null ? sc.rec : 1;
-  const key = rec === 0 ? 'pts_std' : (rec === 0.5 ? 'pts_half_ppr' : 'pts_ppr');
-  return Number(pr[key] || 0);
+  const sc = (state.league && state.league.scoring_settings) || {};
+  let t = 0;
+  Object.keys(pr).forEach(k => { if (sc[k] && typeof pr[k] === 'number') t += sc[k] * pr[k]; });
+  return Math.round(t * 100) / 100;
 }
 
 // Projected total for a roster's starting lineup this week.
 function projForStarters(starters) {
   return (starters || []).filter(x => x && x !== '0')
     .reduce((t, pid) => t + projPoints(pid), 0);
+}
+
+/* ---------- matchup detail ----------
+   The full card for one matchup: live totals with the projected finals beneath, who is
+   still to play, and every starter paired off with what they've scored, what they were
+   projected, their game state and their line so far. */
+async function openMatchup(rosterId) {
+  const root = document.getElementById('modalRoot');
+  if (!root) return;
+  state.matchupCardRid = String(rosterId);
+  root.innerHTML = `
+    <div class="modal-overlay" onclick="if (event.target === this) closeTeamCard()">
+      <div class="modal-card">
+        <button class="back-btn" onclick="closeTeamCard()">&larr; Back</button>
+        <div id="matchupCardBody"><div class="status"><div class="spinner"></div><p>Loading matchup…</p></div></div>
+      </div>
+    </div>`;
+  document.body.classList.add('modal-open');
+
+  const wk = state.selectedWeek || currentNflWeek();
+  try {
+    await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]);
+    if (state.matchupsByWeek[wk] === undefined) {
+      state.matchupsByWeek[wk] = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + wk) || [];
+    }
+  } catch (e) {}
+  if (state.matchupCardRid !== String(rosterId)) return;
+  const el = document.getElementById('matchupCardBody');
+  if (el) el.innerHTML = matchupCardHtml(rosterId, wk);
+}
+
+function matchupCardHtml(rosterId, wk) {
+  const all = state.matchupsByWeek[wk] || [];
+  const a = all.find(m => String(m.roster_id) === String(rosterId));
+  if (!a) return '<div class="empty">No matchup found for this week.</div>';
+  const b = all.find(m => m.matchup_id != null && m.matchup_id === a.matchup_id &&
+                          String(m.roster_id) !== String(a.roster_id));
+
+  const head = m => {
+    if (!m) return '<div class="mc-team"><div class="mc-name">Bye</div></div>';
+    const ytp = yetToPlay(m);
+    return `<div class="mc-team">
+      <div class="mc-name">${avatarHtml(m.roster_id, 26)} ${escHtml(teamName(m.roster_id))}</div>
+      <div class="mc-pts">${(m.points || 0).toFixed(2)}</div>
+      <div class="mc-proj">proj ${projFinalForRoster(m).toFixed(2)}</div>
+      <div class="tb-meta">${ytp.length ? 'yet to play (' + ytp.length + ') ' + escHtml(ytp.join(', ')) : 'all starters done'}</div>
+    </div>`;
+  };
+
+  // Starters paired off in lineup order, the way the league's slots are laid out.
+  const slots = (state.league && state.league.roster_positions || []).filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI');
+  const aS = (a.starters || []), bS = (b && b.starters) || [];
+  const rows = [];
+  for (let i = 0; i < Math.max(aS.length, bS.length); i++) {
+    const cell = (m, pid) => {
+      if (!pid || pid === '0') return '<div class="mc-side empty"><span class="tb-meta">—</span></div>';
+      const pl = state.players[pid] || {};
+      const pts = ((m && m.players_points) || {})[pid];
+      const g = gameFor(pid);
+      const done = g && g.status === 'complete';
+      const pre = !g || g.status === 'pre_game';
+      return `<div class="mc-side">
+        <div class="mc-pl">${pLink(pid)}</div>
+        <div class="tb-meta">${escHtml(pl.position || '')} · ${escHtml(pl.team || 'FA')}</div>
+        <div class="mc-score"><b>${pre ? '–' : (pts == null ? '0.00' : pts.toFixed(2))}</b>
+          <span class="tb-meta">${projPoints(pid).toFixed(2)}</span></div>
+        <div class="tb-meta mc-game ${done ? 'done' : (pre ? '' : 'live')}">${escHtml(gameLineFor(pid))}</div>
+        ${statLineFor(pid) ? `<div class="tb-meta mc-stats">${escHtml(statLineFor(pid))}</div>` : ''}
+      </div>`;
+    };
+    rows.push(`<div class="mc-row">
+        ${cell(a, aS[i])}
+        <div class="mc-slot">${escHtml(slots[i] || '')}</div>
+        ${cell(b, bS[i])}
+      </div>`);
+  }
+
+  return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
+    <div class="detail-title">Starters · week ${wk}</div>
+    <div class="mc-rows">${rows.join('')}</div>
+    <div class="tb-meta" style="margin-top:12px">Top figure is live points, the smaller one is Sleeper's projection for the week. Projected totals count a finished player at what they scored, a player yet to kick off at their full projection, and a player mid-game at what they have plus the rest of their projection pro-rated by time left.</div>`;
 }
 
 /* ---------- live scoring ----------
@@ -5974,7 +6194,8 @@ async function liveTick() {
   }
   try { await liveLoadSleeper(); L.slErr = null; }
   catch (e) { L.slErr = e.message || String(e); }
-  try { await loadProjections(currentNflWeek()); } catch (e) {}
+  try { const wk = currentNflWeek();
+        await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]); } catch (e) {}
   L.lastAt = Date.now();
   L.loading = false;
   if (viewActive('league', 'live')) livePaint();
@@ -6085,12 +6306,12 @@ function livePaint() {
   if (sl && pair.a) {
     const side = (r, win) => {
       const pts = (r.points || 0).toFixed(1);
-      const pj = projForStarters(r.starters);
+      const pj = projFinalForRoster(r);
       return `<span class="live-side ${win ? 'up' : ''}">${escHtml(teamName(r.roster_id))} <b>${pts}</b>${
         pj ? `<span class="live-proj">proj ${pj.toFixed(1)}</span>` : ''}</span>`;
     };
     const lead = pair.b ? (pair.a.points || 0) - (pair.b.points || 0) : 0;
-    scoreLine = `<div class="live-score">
+    scoreLine = `<div class="live-score" onclick="openMatchup('${pair.a.roster_id}')" style="cursor:pointer">
       ${side(pair.a, lead >= 0)}
       ${pair.b ? `<span class="live-vs">vs</span>${side(pair.b, lead < 0)}` : ''}
       <span class="tb-meta live-asof">week ${sl.week} · live totals and projections from Sleeper</span>
