@@ -12,7 +12,7 @@
 <!-- Add to Home Screen: runs standalone with no browser chrome. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Fantasy">
 <meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest">
@@ -201,7 +201,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .dlg-back {
   position:fixed; inset:0; z-index:500; display:flex; align-items:center; justify-content:center;
   background:rgba(5,8,14,.72); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
-  padding:20px; animation:dlgFade .16s ease;
+  padding:calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
+          calc(20px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+  animation:dlgFade .16s ease;
 }
 .dlg {
   width:100%; max-width:400px; background:var(--card); border:1px solid var(--border);
@@ -492,7 +494,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   background:rgba(5,8,14,.8);
   z-index:300;
   overflow-y:auto;
-  padding:16px 12px 48px;
+  /* Covers the full screen, so it has to clear the notch and home indicator itself —
+     otherwise the Back button ends up under the status bar when installed to the home
+     screen. Harmless (insets are 0) in a normal browser tab. */
+  padding:calc(16px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+          calc(48px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
 }
 
 .modal-card {
@@ -4251,6 +4257,21 @@ function renderCoachTab(rosterId, mode) {
 
 // Fetches completed trades across the whole dynasty chain (up to 3 seasons) plus the
 // draft results needed to resolve what each traded pick became.
+/* ---------- excluded: the 2024 "rookie draft" test run ----------
+   The 2024 Dynasty league holds a one-round, eight-pick draft from 2024-11-27 that was a
+   test, not real league history — every one of its picks was undone by a commissioner drop
+   the same day, by the very roster that had just drafted the player. Sleeper still serves
+   both, and it is the first draft the API returns for that league, so without this it shows
+   up as a real rookie draft on those players' cards. The draft and those eight drops are
+   filtered out at ingest, so nothing downstream has to know about them.
+   (The league's other 2024 draft is an empty 25-round shell — the real startup was on ESPN.) */
+const EXCLUDED_DRAFT_IDS = { '1167283393265156096': 1 };
+const EXCLUDED_TX_IDS = {
+  '1167309458452860928': 1, '1167309486198071296': 1, '1167309656876863488': 1,
+  '1167309692817895424': 1, '1167312484076814336': 1, '1167312539517296640': 1,
+  '1167312593162436608': 1, '1167312766462648320': 1
+};
+
 async function loadTradeHistory() {
   const s = state;
   if (s.tradeHistory) return s.tradeHistory;
@@ -4295,14 +4316,14 @@ async function loadTradeHistory() {
     nameByLeague[lgId] = nm;
     ownerByLeague[lgId] = owners;
 
-    const d = (drafts || [])[0];
+    const d = (drafts || []).filter(x => x && !EXCLUDED_DRAFT_IDS[String(x.draft_id)])[0];
     if (d && d.draft_id) {
       try {
         const detail = await fetchJSON(API + '/draft/' + d.draft_id);
         const picks = await fetchJSON(API + '/draft/' + d.draft_id + '/picks').catch(() => []);
         const dseason = String((detail && detail.season) || L.season);
         const ddate = (detail && detail.start_time) || 0;
-        if (detail && detail.slot_to_roster_id) {
+        if (detail && detail.slot_to_roster_id && (picks || []).length) {
           const slots = Object.keys(detail.slot_to_roster_id).map(Number).sort((a,b) => a - b);
           const order = slots.map(x => String(detail.slot_to_roster_id[String(x)]));
           const byOverall = {};
@@ -4326,6 +4347,7 @@ async function loadTradeHistory() {
       fetchJSON(API + '/league/' + lgId + '/transactions/' + w).catch(() => [])));
     txResults.flat().forEach(t => {
       if (!t || t.status !== 'complete' || seen[t.transaction_id]) return;
+      if (EXCLUDED_TX_IDS[String(t.transaction_id)]) return;   // test-draft cleanup, not real
       seen[t.transaction_id] = 1;
       const tx = {
         id: t.transaction_id, leagueId: lgId, season: String(L.season), type: t.type,
