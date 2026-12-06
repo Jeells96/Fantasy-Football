@@ -70,13 +70,16 @@ body.modal-open { overflow:hidden; }
   gap:12px;
 }
 
-/* The League tab is the one that has to fit a lot on one screen, so it drops the title
-   block entirely and runs its sub-tabs right under the status bar. Settings moves into
-   the sub-tab row as a trailing gear so it stays reachable from here. */
+/* No tab shows a title block: the bottom bar already names the section, and that row cost
+   a screenful of content. Sub-tabs run right under the status bar and settings rides along
+   as a trailing gear. */
 body.chrome-slim .header { padding-top:calc(6px + env(safe-area-inset-top)); padding-bottom:6px; }
 body.chrome-slim .header-top { display:none; }
 body.chrome-slim #subnav { margin-top:0; }
 body.chrome-slim .content { padding-top:10px; }
+/* Settings has no sub-tabs, so there is nothing left in the header at all — drop it. */
+body.chrome-bare .header { display:none; }
+body.chrome-bare .content { padding-top:calc(12px + env(safe-area-inset-top)); }
 .subnav-gear { flex:0 0 auto; display:flex; align-items:center; justify-content:center;
   width:30px; padding:0; background:none; border:none; border-radius:8px;
   color:var(--muted); cursor:pointer; }
@@ -913,10 +916,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mt-views .seg-btn { flex:0 0 auto; padding:7px 12px; font-size:.66rem; letter-spacing:.6px; }
 
 /* My Team > Scores: one line per player, fixed columns so the numbers read as a column. */
-.ms-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding:6px 10px;
+.ms-head { display:flex; align-items:center; gap:8px; padding:4px 8px 4px 10px;
   margin-bottom:6px; background:var(--card); border:1px solid var(--border); border-radius:10px; }
-.ms-head-pts { display:flex; align-items:baseline; gap:6px; }
-.ms-head-pts b { font-family:'Bebas Neue',sans-serif; font-size:1.6rem; letter-spacing:1px; color:var(--text); }
+.ms-head-pts { flex:none; display:flex; align-items:baseline; gap:5px; }
+.ms-head-pts b { font-family:'Bebas Neue',sans-serif; font-size:1.35rem; letter-spacing:1px;
+  line-height:1.1; color:var(--text); }
+.ms-week { flex:none; background:var(--surface); border:1px solid var(--border); border-radius:7px;
+  color:var(--text); font-family:'DM Mono',monospace; font-size:.66rem; padding:3px 5px; }
+.ms-status { flex:1 1 auto; min-width:0; text-align:right; font-size:.6rem; line-height:1.2;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ms-sec { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:1.5px;
   text-transform:uppercase; color:var(--muted); margin:10px 0 5px; }
 .ms-list { display:flex; flex-direction:column; gap:4px; }
@@ -948,13 +956,17 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   list-style:none;
 }
 .news-card summary::-webkit-details-marker { display:none; }
+/* One line: name and position on the left, date and the hide control on the right. It used
+   to wrap to two, which cost a card's worth of screen every few players. */
 .news-sum-top {
   display:flex;
   justify-content:space-between;
-  gap:10px;
+  gap:8px;
   align-items:baseline;
-  flex-wrap:wrap;
+  flex-wrap:nowrap;
 }
+.news-sum-top > .team-with-avatar { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.news-sum-top > .tx-date { flex:none; display:flex; align-items:center; gap:6px; white-space:nowrap; }
 .news-headline {
   color:var(--text);
   font-weight:600;
@@ -965,6 +977,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .news-card[open] .news-headline { display:none; }
 .mt-row { display:flex; justify-content:space-between; gap:8px; align-items:baseline; flex-wrap:wrap; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:7px 12px; font-size:.84rem; }
 .mt-nonews { color:var(--muted); font-style:italic; }
+.mt-hide { margin-left:0; background:none; border:1px solid var(--border); border-radius:6px;
+  color:var(--muted); font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
+  text-transform:uppercase; padding:2px 6px; cursor:pointer; }
+.mt-hide.on { color:var(--accent); border-color:var(--accent); }
+.mt-hide:active { background:rgba(255,255,255,.07); }
+.mt-hidden { opacity:.55; }
+.mt-right { display:inline-flex; align-items:center; gap:6px; }
 .news-body { margin-top:10px; }
 .news-story {
   padding:10px 0;
@@ -1531,6 +1550,8 @@ function freshState() {
     myUserId:'',
     myTeam:getStoredMyTeam(),
     newsRoster:'',
+    newsRid:null,
+    newsHidden:null,
     myTeamView:(function(){ try { return localStorage.getItem('ff.mtView') === 'scores' ? 'scores' : 'news'; } catch(e) { return 'news'; } })(),
     alBench:(function(){ try { return localStorage.getItem('ff.alBench') === '1'; } catch(e) { return false; } })(),
     alBenchN:(function(){ try { return parseInt(localStorage.getItem('ff.alBenchN'), 10) || 1; } catch(e) { return 1; } })(),
@@ -1547,6 +1568,7 @@ function freshState() {
     availableYears:[],
     selectedDraftYear:null,
     selectedWeek:null,
+    mtWeek:null,
     matchupsByWeek:{},
     transactions:null,
     transactionsLoading:false,
@@ -1842,9 +1864,12 @@ function renderNav() {
       </button>`).join('');
   }
 
-  // League runs without the title block, so it carries its own settings button.
-  const slim = tab === 'league';
-  document.body.classList.toggle('chrome-slim', slim);
+  // No tab carries a title block any more — the bottom bar already says where you are,
+  // and the row it used cost a screenful of content. Settings rides in the sub-tab row.
+  const slim = true;
+  document.body.classList.add('chrome-slim');
+
+  document.body.classList.toggle('chrome-bare', !entry);
 
   const sub = document.getElementById('subnav');
   if (sub) {
@@ -6831,11 +6856,22 @@ function renderNews() {
    The same week the Live tab and the matchup card are showing, but for one roster and read
    top to bottom: starters in lineup order, then the bench. Each row is live points, this
    week's projection, the game's state and the stat line behind the number. */
+function mtScoreWeek() {
+  if (state.mtWeek == null) state.mtWeek = currentNflWeek();
+  return state.mtWeek;
+}
+function mtSetWeek(w) {
+  state.mtWeek = parseInt(w, 10) || currentNflWeek();
+  renderNews();
+}
+
 async function loadMyTeamScores(rid) {
-  const wk = currentNflWeek();
+  const wk = mtScoreWeek();
+  const target0 = document.getElementById('myTeamArea');
+  if (target0) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading week ${wk}…</p></div>`;
   try { await Promise.all([ensureWeekMatchups(wk), loadProjections(wk), loadScores(wk), loadWeekStats(wk)]); }
   catch (e) {}
-  if (!viewActive('teams', 'myteam') || myTeamView() !== 'scores') return;
+  if (!viewActive('teams', 'myteam') || myTeamView() !== 'scores' || mtScoreWeek() !== wk) return;
   const target = document.getElementById('myTeamArea');
   if (!target) return;
 
@@ -6877,14 +6913,19 @@ async function loadMyTeamScores(rid) {
     </div>`;
   };
 
+  /* Score, projected final, week picker and status all on one line — this sits above the
+     players, so every row it takes is a player you can't see. */
   const ytp = m ? yetToPlay(m) : [];
-  let html = '';
-  if (m) {
-    html += `<div class="ms-head">
-      <span class="ms-head-pts"><b>${(m.points || 0).toFixed(2)}</b><span class="ms-proj">→${projFinalForRoster(m).toFixed(2)}</span></span>
-      <span class="tb-meta">week ${wk} · ${ytp.length ? ytp.length + ' starter' + (ytp.length === 1 ? '' : 's') + ' yet to play: ' + escHtml(ytp.join(', ')) : 'all starters done'}</span>
+  const weekSel = `<select class="ms-week" aria-label="Week" onchange="mtSetWeek(this.value)">${
+    Array.from({ length: MAX_WEEKS }, (_, i) => i + 1).map(w =>
+      `<option value="${w}" ${w === wk ? 'selected' : ''}>Wk ${w}</option>`).join('')}</select>`;
+  let html = `<div class="ms-head">
+      ${m ? `<span class="ms-head-pts"><b>${(m.points || 0).toFixed(2)}</b><span class="ms-proj">→${projFinalForRoster(m).toFixed(2)}</span></span>` : ''}
+      ${weekSel}
+      <span class="tb-meta ms-status">${m
+        ? (ytp.length ? ytp.length + ' yet to play: ' + escHtml(ytp.join(', ')) : 'all starters done')
+        : 'no matchup this week'}</span>
     </div>`;
-  }
   html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
     (starters.length ? starters.map((pid, i) => row(pid, slots[i])).join('')
                      : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
@@ -6901,37 +6942,75 @@ function selectMyTeam(rid) {
   renderNews();
 }
 
+// The roster order used wherever a team is listed: this week's starters in lineup order,
+// then the bench grouped by position (QB, RB, WR, TE, K) with the most valuable first.
+function rosterReadingOrder(rid) {
+  const s = state;
+  const roster = s.rosters.find(r => String(r.roster_id) === String(rid));
+  const wk = currentNflWeek();
+  const m = (s.matchupsByWeek[wk] || []).find(x => String(x.roster_id) === String(rid));
+  const starters = ((m && m.starters) || []).map(String).filter(p => p && p !== '0');
+  const startAt = {};
+  starters.forEach((pid, i) => { if (startAt[pid] == null) startAt[pid] = i; });
+
+  const POS_PRI = { QB:0, RB:1, WR:2, TE:3, K:4, DEF:5 };
+  const eligible = pid => {
+    const p = s.players[pid];
+    return p && ['QB','RB','WR','TE','K'].indexOf(p.position) !== -1;
+  };
+  const pri = pid => {
+    const p = s.players[pid] || {};
+    return POS_PRI[p.position] == null ? 9 : POS_PRI[p.position];
+  };
+  let MV = null;
+  try { MV = buildValueModel(); } catch (e) {}
+  const val = pid => MV ? MV.dynValue(pid) : 0;
+
+  const seenPid = {};
+  return (((m && m.players) || (roster && roster.players) || []).map(String))
+    .filter(pid => {
+      if (!pid || pid === '0' || seenPid[pid] || !eligible(pid)) return false;
+      seenPid[pid] = 1;
+      return true;
+    })
+    .sort((a, b) => {
+      const sa = startAt[a] == null ? 1 : 0, sb = startAt[b] == null ? 1 : 0;
+      if (sa !== sb) return sa - sb;                        // starters before bench
+      if (!sa) return startAt[a] - startAt[b];              // starters in lineup order
+      return pri(a) - pri(b) || val(b) - val(a);            // bench by position, then value
+    });
+}
+
+/* Hiding a player doesn't remove them — it drops them to the bottom of the list, so the
+   roster stays complete and a hide is always one tap from being undone. */
+function newsHiddenSet() {
+  if (!state.newsHidden) {
+    let arr = [];
+    try { arr = JSON.parse(localStorage.getItem('ff.newsHidden') || '[]') || []; } catch (e) {}
+    state.newsHidden = {};
+    arr.forEach(x => state.newsHidden[String(x)] = 1);
+  }
+  return state.newsHidden;
+}
+function newsIsHidden(pid) { return !!newsHiddenSet()[String(pid)]; }
+function newsToggleHidden(pid, ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const h = newsHiddenSet();
+  pid = String(pid);
+  if (h[pid]) delete h[pid]; else h[pid] = 1;
+  try { localStorage.setItem('ff.newsHidden', JSON.stringify(Object.keys(h))); } catch (e) {}
+  paintMyTeamNews();
+  return false;
+}
+
 async function loadMyTeam(rid) {
   const s = state;
   try { await loadValues(); } catch(e) {}
+  // Starters come from this week's matchup, so the News list can lead with them.
+  try { await ensureWeekMatchups(currentNflWeek()); } catch (e) {}
 
   if (!s.newsByTeam[rid]) {
-    const roster = s.rosters.find(r => String(r.roster_id) === String(rid));
-
-    // Grouped by position — every QB, then every RB, then WR, TE, K — and inside each
-    // group the most valuable player first.
-    const POS_PRI = { QB:0, RB:1, WR:2, TE:3, K:4, DEF:5 };
-    const eligible = pid => {
-      const p = s.players[pid];
-      return p && ['QB','RB','WR','TE','K'].indexOf(p.position) !== -1;
-    };
-    const pri = pid => {
-      const p = s.players[pid] || {};
-      return POS_PRI[p.position] == null ? 9 : POS_PRI[p.position];
-    };
-
-    let MV = null;
-    try { MV = buildValueModel(); } catch (e) {}
-    const val = pid => MV ? MV.dynValue(pid) : 0;
-
-    const seenPid = {};
-    const ordered = ((roster && roster.players) || []).map(String)
-      .filter(pid => {
-        if (!pid || pid === '0' || seenPid[pid] || !eligible(pid)) return false;
-        seenPid[pid] = 1;
-        return true;
-      })
-      .sort((a, b) => pri(a) - pri(b) || val(b) - val(a));
+    const ordered = rosterReadingOrder(rid);
 
     const orderIdx = {};
     ordered.forEach((pid, i) => orderIdx[pid] = i);
@@ -6984,27 +7063,40 @@ async function loadMyTeam(rid) {
   }
 
   if (s !== state || !viewActive('teams', 'myteam')) return;
+  state.newsRid = String(rid);
+  paintMyTeamNews();
+}
 
+// Split out from the loader so hiding a player repaints without refetching anything.
+function paintMyTeamNews() {
+  // A news fetch started before the user switched to Scores must not paint over it.
+  if (!viewActive('teams', 'myteam') || myTeamView() !== 'news') return;
+  const rid = state.newsRid;
   const target = document.getElementById('myTeamArea');
-  if (!target) return;
-
-  const data = s.newsByTeam[rid];
+  const data = rid != null && state.newsByTeam[rid];
+  if (!target || !data) return;
   const M = buildValueModel();
 
-  // Roster first — players grouped by position; a news card if there's news, else a plain row.
+  const entry = pid => {
+    const items = (data.byPid || {})[pid];
+    return (items && items.length) ? newsGroupHtml({ pid: pid, items: items }) : myTeamPlayerRow(pid, M);
+  };
+
   let html = '';
-  if (data.error) {
-    html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
-  }
+  if (data.error) html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
+
   const ordered = data.ordered || [];
+  const shown = ordered.filter(pid => !newsIsHidden(pid));
+  const hidden = ordered.filter(pid => newsIsHidden(pid));
+
   if (!ordered.length) {
     html += `<div class="empty">No roster players found.</div>`;
   } else {
-    html += `<div class="list-stack">` + ordered.map(pid => {
-      const items = (data.byPid || {})[pid];
-      if (items && items.length) return newsGroupHtml({ pid: pid, items: items });
-      return myTeamPlayerRow(pid, M);
-    }).join('') + `</div>`;
+    html += `<div class="list-stack">` + shown.map(entry).join('') + `</div>`;
+    if (hidden.length) {
+      html += `<div class="ms-sec">Hidden <span class="tb-meta">${hidden.length}</span></div>`;
+      html += `<div class="list-stack mt-hidden">` + hidden.map(entry).join('') + `</div>`;
+    }
   }
 
   // Draft picks after the roster.
@@ -7019,6 +7111,14 @@ async function loadMyTeam(rid) {
   target.innerHTML = html;
 }
 
+// The hide/unhide control that rides on every roster entry in the News list.
+function newsHideBtn(pid) {
+  const off = newsIsHidden(pid);
+  return `<button class="mt-hide${off ? ' on' : ''}" title="${off ? 'Show again' : 'Hide — moves to the bottom'}"
+    aria-label="${off ? 'Show again' : 'Hide player'}"
+    onclick="return newsToggleHidden('${pid}', event)">${off ? 'Show' : 'Hide'}</button>`;
+}
+
 // A roster player with no recent news: a compact row (position, name, dynasty value).
 function myTeamPlayerRow(pid, M) {
   const p = state.players[String(pid)] || {};
@@ -7026,7 +7126,7 @@ function myTeamPlayerRow(pid, M) {
   return `<div class="mt-row">
     <span class="team-with-avatar">${pos ? `<span class="pos-badge pos-${pos.toLowerCase()}">${pos}</span> ` : ''}<b>${pLink(pid)}</b>${playerInjuryTag(pid)}
       <span class="tx-date">${escHtml([p.team, p.age ? 'Age ' + p.age : ''].filter(Boolean).join(' · '))}</span></span>
-    <span class="tx-date">${Math.round(M.dynValue(pid)).toLocaleString()} · <span class="mt-nonews">no recent news</span></span>
+    <span class="tx-date mt-right">${Math.round(M.dynValue(pid)).toLocaleString()} · <span class="mt-nonews">no recent news</span> ${newsHideBtn(pid)}</span>
   </div>`;
 }
 
@@ -7057,7 +7157,7 @@ function newsGroupHtml(g) {
         <div class="news-sum-top">
           <span class="team-with-avatar"><b>${pLink(g.pid)}</b>${playerInjuryTag(g.pid)}
             <span class="tx-date">${escHtml(posMeta)}</span></span>
-          <span class="tx-date">${escHtml(newsDate(latest.published))}${more > 0 ? ' · +' + more : ''}</span>
+          <span class="tx-date">${escHtml(newsDate(latest.published))}${more > 0 ? ' · +' + more : ''}${newsHideBtn(g.pid)}</span>
         </div>
         <div class="news-headline">${escHtml(latest.title || latest.description)}</div>
       </summary>
