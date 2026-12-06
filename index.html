@@ -2,8 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- viewport-fit=cover lets the shell paint into the notch/home-indicator area; the layout
+     pads itself back out with env(safe-area-inset-*) so nothing is ever clipped. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Fantasy Football</title>
+<meta name="description" content="Dynasty league hub — draft board, trade calculator, rosters and league notes.">
+<meta name="theme-color" content="#0a0d12">
+<meta name="color-scheme" content="dark">
+<!-- Add to Home Screen: runs standalone with no browser chrome. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fantasy">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap');
 
@@ -20,15 +34,21 @@
   --green:#4ae8a0;
 }
 
-* { box-sizing:border-box; margin:0; padding:0; }
+* { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+
+html { -webkit-text-size-adjust:100%; background:var(--bg); }
 
 body {
   background:var(--bg);
   color:var(--text);
   font-family:'DM Sans', sans-serif;
   min-height:100vh;
-  padding-bottom:60px;
+  /* Clear the home indicator on iPhone; 0 everywhere else. */
+  padding-bottom:calc(60px + env(safe-area-inset-bottom));
   line-height:1.5;
+  /* No rubber-band revealing the browser background — reads as a native scroll view. */
+  overscroll-behavior-y:none;
+  -webkit-font-smoothing:antialiased;
 }
 
 body.modal-open { overflow:hidden; }
@@ -36,7 +56,7 @@ body.modal-open { overflow:hidden; }
 .header {
   background:linear-gradient(135deg,#0a0d12 0%,#111a2e 100%);
   border-bottom:1px solid var(--border);
-  padding:24px 20px 20px;
+  padding:calc(24px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 20px calc(20px + env(safe-area-inset-left));
   position:sticky;
   top:0;
   z-index:100;
@@ -94,7 +114,89 @@ body.modal-open { overflow:hidden; }
   font-weight:600;
 }
 
-.content { padding:24px 16px; }
+.content { padding:24px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left)); }
+
+/* ---------- native-app feel ----------
+   Kill the 300ms tap delay and double-tap zoom on controls, stop long-press text selection
+   on chrome, and give every tappable surface a real press state so taps feel acknowledged. */
+button, .tab, .mode-btn, .tb-pcard, .tb-add-btn, .tb-chip, .lr-row, .tlb-row, .roster-row,
+select, summary, [onclick] {
+  touch-action:manipulation;
+}
+button, .tab, .mode-btn, .tb-add-btn, .tb-chip, select, summary, .pos-badge, .tb-grade {
+  -webkit-user-select:none; user-select:none;
+}
+button, .tab, .mode-btn, .tb-pcard, .tb-add-btn, .tlb-row, [onclick] {
+  transition:transform .09s ease, opacity .09s ease, background .12s ease, border-color .12s ease;
+}
+button:active, .tab:active, .mode-btn:active, .tb-add-btn:active,
+.tb-pcard:not(.added):active, .tlb-row:active, .lr-row:active {
+  transform:scale(.97);
+  opacity:.9;
+}
+/* Inputs stay selectable and must never zoom the viewport on focus (iOS zooms below 16px). */
+input, textarea { font-size:16px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+  outline:2px solid var(--accent2); outline-offset:2px;
+}
+::selection { background:rgba(232,200,74,.3); color:var(--text); }
+::-webkit-scrollbar { width:8px; height:8px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:rgba(90,98,128,.4); border-radius:4px; }
+::-webkit-scrollbar-thumb:hover { background:rgba(90,98,128,.7); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+  button:active, .tab:active, .mode-btn:active, .tb-pcard:not(.added):active { transform:none; }
+}
+
+/* ---------- toasts ---------- */
+#toastHost {
+  position:fixed; left:0; right:0; z-index:400;
+  bottom:calc(16px + env(safe-area-inset-bottom));
+  display:flex; flex-direction:column; align-items:center; gap:8px;
+  pointer-events:none; padding:0 16px;
+}
+.toast {
+  pointer-events:auto; max-width:440px; width:100%;
+  background:var(--card); border:1px solid var(--border); border-left:3px solid var(--accent2);
+  color:var(--text); border-radius:10px; padding:11px 14px; font-size:.88rem;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+  animation:toastIn .22s cubic-bezier(.2,.9,.3,1);
+}
+.toast.ok { border-left-color:var(--green); }
+.toast.err { border-left-color:var(--danger); }
+.toast.out { animation:toastOut .18s ease forwards; }
+@keyframes toastIn { from { opacity:0; transform:translateY(14px) scale(.97); } to { opacity:1; transform:none; } }
+@keyframes toastOut { to { opacity:0; transform:translateY(8px) scale(.98); } }
+
+/* ---------- in-app dialog (replaces native alert/confirm/prompt) ---------- */
+.dlg-back {
+  position:fixed; inset:0; z-index:500; display:flex; align-items:center; justify-content:center;
+  background:rgba(5,8,14,.72); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
+  padding:20px; animation:dlgFade .16s ease;
+}
+.dlg {
+  width:100%; max-width:400px; background:var(--card); border:1px solid var(--border);
+  border-radius:16px; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,.6);
+  animation:dlgIn .2s cubic-bezier(.2,.9,.3,1);
+}
+.dlg h3 { font-family:'Bebas Neue',sans-serif; font-size:1.3rem; letter-spacing:1.5px; color:var(--accent); margin-bottom:8px; }
+.dlg p { font-size:.9rem; color:var(--text); white-space:pre-line; margin-bottom:14px; }
+.dlg input {
+  width:100%; background:var(--surface); border:1px solid var(--border); border-radius:9px;
+  color:var(--text); padding:11px 12px; font-family:'DM Mono',monospace; margin-bottom:14px;
+}
+.dlg-btns { display:flex; gap:9px; justify-content:flex-end; flex-wrap:wrap; }
+.dlg-btn {
+  border-radius:9px; padding:10px 16px; font-family:'DM Mono',monospace; font-size:.78rem;
+  letter-spacing:1px; text-transform:uppercase; cursor:pointer;
+  background:none; border:1px solid var(--border); color:var(--muted);
+}
+.dlg-btn.primary { background:var(--accent); border-color:var(--accent); color:#000; font-weight:600; }
+.dlg-btn.danger { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600; }
+@keyframes dlgFade { from { opacity:0; } to { opacity:1; } }
+@keyframes dlgIn { from { opacity:0; transform:translateY(16px) scale(.96); } to { opacity:1; transform:none; } }
 
 .status {
   display:flex;
@@ -1045,6 +1147,85 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
+
+/* ---------- in-app dialogs & toasts ----------
+   Native alert/confirm/prompt are the loudest "this is a web page" tell: they freeze the tab,
+   show the hostname, and can't be styled. These are promise-based drop-in replacements, so
+   call sites just `await` them. Escape cancels, Enter confirms, and focus returns on close. */
+function toast(msg, kind) {
+  let host = document.getElementById('toastHost');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'toastHost';
+    document.body.appendChild(host);
+  }
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.setAttribute('role', 'status');
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 200);
+  }, kind === 'err' ? 4200 : 2800);
+}
+
+// Shared shell for alert/confirm/prompt. Resolves with `false`/`null` on cancel.
+function appDialog(opts) {
+  return new Promise(resolve => {
+    const prev = document.activeElement;
+    const back = document.createElement('div');
+    back.className = 'dlg-back';
+    back.innerHTML = `
+      <div class="dlg" role="dialog" aria-modal="true">
+        ${opts.title ? `<h3>${escHtml(opts.title)}</h3>` : ''}
+        <p>${escHtml(opts.message || '')}</p>
+        ${opts.input ? `<input id="dlgInput" type="${opts.password ? 'password' : 'text'}"
+            inputmode="${opts.password ? 'numeric' : 'text'}"
+            autocomplete="off" placeholder="${escHtml(opts.placeholder || '')}">` : ''}
+        <div class="dlg-btns">
+          ${opts.cancel === false ? '' : `<button class="dlg-btn" data-act="cancel">${escHtml(opts.cancelText || 'Cancel')}</button>`}
+          <button class="dlg-btn ${opts.danger ? 'danger' : 'primary'}" data-act="ok">${escHtml(opts.okText || 'OK')}</button>
+        </div>
+      </div>`;
+
+    const input = () => back.querySelector('#dlgInput');
+    let done = false;
+    const close = val => {
+      if (done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      back.remove();
+      if (!document.querySelector('.dlg-back')) document.body.classList.remove('modal-open');
+      if (prev && prev.focus) { try { prev.focus({ preventScroll: true }); } catch (e) {} }
+      resolve(val);
+    };
+    const confirmVal = () => close(opts.input ? (input() ? input().value : '') : true);
+    const cancelVal = () => close(opts.input ? null : false);
+
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelVal(); }
+      else if (e.key === 'Enter' && (opts.input || document.activeElement === back)) { e.preventDefault(); confirmVal(); }
+    };
+
+    back.addEventListener('click', e => {
+      const act = e.target.getAttribute && e.target.getAttribute('data-act');
+      if (act === 'ok') confirmVal();
+      else if (act === 'cancel') cancelVal();
+      else if (e.target === back) cancelVal();            // tap the scrim to dismiss
+    });
+    back.addEventListener('keydown', e => { if (e.key === 'Enter' && opts.input) { e.preventDefault(); confirmVal(); } });
+
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(back);
+    document.body.classList.add('modal-open');
+    const i = input();
+    if (i) setTimeout(() => i.focus(), 60);
+  });
+}
+const appAlert = (message, title) => appDialog({ message, title, cancel: false, okText: 'Got it' });
+const appConfirm = (message, opts) => appDialog(Object.assign({ message, okText: 'Confirm' }, opts || {}));
+const appPrompt = (message, opts) => appDialog(Object.assign({ message, input: true }, opts || {}));
 
 const API = 'https://api.sleeper.app/v1';
 const DEFAULT_LEAGUE_ID = '1330745662001659904';
@@ -2651,26 +2832,14 @@ function historicalValueAdjustment(receivedValues,piecesGiven) {
   const weight=Math.max(0,Math.min(1,(top-3000)/5000));
   return Math.round(top*weight*.175*Math.min(Math.max(0,(piecesGiven||0)-receivedValues.length),6));
 }
+// Projected slot (1..N) per team for the upcoming rookie draft, straight from the league's
+// one draft-order rule, so pick values always match the Draft tab's published order.
 function estimatedPickSlots(year) {
   const nextSeason = Number(state.league && state.league.season) + 1;
-  const d = state.draftOrder;
-  if (Number(year) !== nextSeason || !d || !d.stats) return null;
-  const ids = state.rosters.map(r => String(r.roster_id));
-  if (!ids.some(id => d.stats[id] && d.stats[id].weeks > 0)) return null;
-  const pp = id => d.stats[id] ? d.stats[id].possible : 0;
-  const wb = d.winners || [];
-  const champMatch = wb.find(m => m.p === 1);
-  const champ = champMatch && champMatch.w ? String(champMatch.w) : null;
-  const runner = champMatch && champ ? [champMatch.t1, champMatch.t2].map(String).find(id => id !== champ) : null;
-  let sorted;
-  if (champ && runner) {
-    const playoff = new Set();
-    wb.filter(m => (m.r || 1) === 1).forEach(m => [m.t1,m.t2].forEach(id => { if (id) playoff.add(String(id)); }));
-    const non = ids.filter(id => !playoff.has(id)).sort((a,b) => pp(a)-pp(b));
-    const semi = ids.filter(id => playoff.has(id) && id !== champ && id !== runner).sort((a,b) => pp(a)-pp(b));
-    sorted = non.concat(semi, [runner,champ]);
-  } else sorted = ids.slice().sort((a,b) => pp(a)-pp(b));
-  return Object.fromEntries(sorted.map((id,i) => [id, i+1]));
+  if (Number(year) !== nextSeason) return null;
+  const res = leagueDraftOrder();
+  if (!res) return null;
+  return Object.fromEntries(res.order.map(o => [String(o.id), o.pick]));
 }
 
 function coachPicks(rosterId) {
@@ -3716,7 +3885,7 @@ function tradeBuilderHtml() {
             <div class="tb-meta">Raw market value: ${fmt(recv[s.t])} · Discount: ${fmt(packages[s.t].discount)} · Adjusted: ${fmt(recvEff[s.t])}</div>
             <div class="tb-colhead"><span class="tx-add">Gets</span><span class="tb-val">${fmt(recvEff[s.t])}</span></div>
             ${gets.length ? gets.map(x => `<div class="tb-row"><span>${tbAssetName(x.a)}${tbPickTierControl(x.a)}</span><span><span class="tb-val">${fmt(assetVal(x.a))}</span> <button class="tb-remove" onclick="tbRemoveAsset(${x.i})" title="Remove">&times;</button></span></div>`).join('') : '<div class="tb-meta">—</div>'}
-            ${adj[s.t] ? `<div class="tb-row tb-adj${adj[s.t] < 0 ? ' neg' : ''}" title="Quality-based package discount (up to 20% on additional lower-valued assets)"><span>Package adjustment <span class="va-info" onclick="event.stopPropagation();alert(VA_EXPLAIN)">?</span></span><span class="tb-val">${adj[s.t] > 0 ? '+' : '−'}${fmt(Math.abs(adj[s.t]))}</span></div>` : ''}
+            ${adj[s.t] ? `<div class="tb-row tb-adj${adj[s.t] < 0 ? ' neg' : ''}" title="Quality-based package discount (up to 20% on additional lower-valued assets)"><span>Package adjustment <span class="va-info" onclick="event.stopPropagation();appAlert(VA_EXPLAIN,'Package adjustment')">?</span></span><span class="tb-val">${adj[s.t] > 0 ? '+' : '−'}${fmt(Math.abs(adj[s.t]))}</span></div>` : ''}
           </div>
           <div class="tb-getcol">
             <div class="tb-colhead"><span class="tx-drop">Sends</span><span class="tb-val">${fmt(give[s.t])}</span></div>
@@ -4379,10 +4548,15 @@ function tradeHistFilterClick(name) {        // from a leaderboard row: toggle o
 // Pin-protected: recompute and overwrite every saved frozen grade with current values
 // (DynastyCalc picks + Value Adjustment). Pending pick-trades are left untouched.
 async function tradeHistSettings() {
-  const pin = prompt('Enter passcode to re-freeze all saved trade grades:');
+  const pin = await appPrompt('Enter the passcode to re-freeze all saved trade grades.', {
+    title: 'Re-freeze grades', password: true, placeholder: 'Passcode', okText: 'Continue'
+  });
   if (pin == null) return;
-  if (pin !== NOTE_PASSCODE) { alert('Incorrect passcode.'); return; }
-  if (!confirm('Overwrite ALL saved trade grades with current values (DynastyCalc picks + Value Adjustment)? This replaces the frozen grades and can’t be undone.')) return;
+  if (pin !== NOTE_PASSCODE) { toast('Incorrect passcode.', 'err'); return; }
+  const go = await appConfirm(
+    'Overwrite ALL saved trade grades with current values (DynastyCalc picks + package adjustment)?\n\nThis replaces the frozen grades and can’t be undone.',
+    { title: 'Are you sure?', okText: 'Overwrite', danger: true });
+  if (!go) return;
   const th = state.tradeHistory;
   if (!th) return;
   const body = document.getElementById('coachBody');
@@ -4391,10 +4565,10 @@ async function tradeHistSettings() {
     await loadValues();
     const n = await refreezeAllTrades(th, buildValueModel());
     rerenderTradeHistory();
-    setTimeout(() => alert('Re-froze ' + n + ' trade grade' + (n === 1 ? '' : 's') + '.'), 50);
+    toast('Re-froze ' + n + ' trade grade' + (n === 1 ? '' : 's') + '.', 'ok');
   } catch (e) {
     rerenderTradeHistory();
-    setTimeout(() => alert('Re-freeze failed: ' + e.message), 50);
+    toast('Re-freeze failed: ' + e.message, 'err');
   }
 }
 
@@ -4736,6 +4910,64 @@ function renderDraftOrder() {
   });
 }
 
+/* ---------- Rookie draft order — single source of truth ----------
+   League rule:
+     • Picks 1–4: the four teams that missed the playoffs, fewest points possible picking first.
+     • Picks 5–8: playoff teams in reverse finish order — the two semifinal losers take 5th and
+       6th, ranked by their points possible IN THE 3RD-PLACE GAME ITSELF (the matchup that
+       separated them), not by their season total; then runner-up 7th and champion 8th.
+   Until the bracket completes nothing is locked, so every team is ranked by season points
+   possible as a projection. Both the Draft tab's order table and the trade builder's
+   future-pick values read this one function, so they can never disagree. */
+function leagueDraftOrder() {
+  const d = state.draftOrder;
+  if (!d || !d.stats) return null;
+  const ids = state.rosters.map(r => String(r.roster_id));
+  if (!ids.some(id => d.stats[id] && d.stats[id].weeks > 0)) return null;
+
+  const possible = id => d.stats[id] ? d.stats[id].possible : 0;
+  const wb = d.winners || [];
+  const champMatch = wb.find(m => m.p === 1);
+  const champ = champMatch && champMatch.w ? String(champMatch.w) : null;
+  const runnerUp = champMatch && champ ? [champMatch.t1, champMatch.t2].map(String).find(x => x && x !== champ) : null;
+
+  // Nothing is final until a champion is crowned — project everyone off points possible.
+  if (!champ || !runnerUp) {
+    return {
+      bracketDone: false,
+      order: ids.slice().sort((a, b) => possible(a) - possible(b))
+        .map((id, i) => ({ id: id, pick: i + 1, basis: possible(id).toFixed(0) + ' pts possible (projected)' }))
+    };
+  }
+
+  const playoffSet = {};
+  wb.filter(m => (m.r || 1) === 1).forEach(m => { [m.t1, m.t2].forEach(x => { if (x) playoffSet[String(x)] = 1; }); });
+
+  const order = [];
+  // Picks 1–4: non-playoff teams, worst points possible first.
+  ids.filter(id => !playoffSet[id]).sort((a, b) => possible(a) - possible(b))
+    .forEach(id => order.push({ id: id, pick: order.length + 1, basis: 'Missed playoffs · ' + possible(id).toFixed(0) + ' pts possible' }));
+
+  // Picks 5–6: semifinal losers, by points possible in the 3rd-place game only.
+  const thirdMatch = wb.find(m => m.p === 3);
+  const thirdWeek = thirdMatch ? d.pstart + ((thirdMatch.r || 2) - 1) : null;
+  const gamePP = id => {
+    const wk = thirdWeek && d.byWeek[thirdWeek];
+    const m = wk && wk.find(x => String(x.roster_id) === id);
+    return m ? bestBallPoints(m.players_points || {}) : possible(id);
+  };
+  Object.keys(playoffSet).filter(id => id !== champ && id !== runnerUp)
+    .sort((a, b) => gamePP(a) - gamePP(b))
+    .forEach(id => order.push({
+      id: id, pick: order.length + 1,
+      basis: '3rd-place game · ' + gamePP(id).toFixed(0) + ' pts possible in that matchup'
+    }));
+
+  order.push({ id: runnerUp, pick: order.length + 1, basis: 'Runner-up' });
+  order.push({ id: champ, pick: order.length + 1, basis: 'Champion' });
+  return { bracketDone: true, order: order };
+}
+
 function draftOrderHtml() {
   const d = state.draftOrder;
   const ids = state.rosters.map(r => String(r.roster_id));
@@ -4751,42 +4983,10 @@ function draftOrderHtml() {
     return rules + `<div class="info-banner">No completed scoring weeks yet for ${state.league.season} in this view. Switch to Live to see partial scores.</div>`;
   }
 
-  // playoff teams / finish from the winners bracket
-  const wb = d.winners || [];
-  const champMatch = wb.find(m => m.p === 1);
-  const champ = champMatch && champMatch.w ? String(champMatch.w) : null;
-  const runnerUp = champMatch && champ ? [champMatch.t1, champMatch.t2].map(String).find(x => x && x !== champ) : null;
-  const thirdMatch = wb.find(m => m.p === 3);
-  const round1 = wb.filter(m => (m.r || 1) === 1);
-  const playoffSet = {};
-  round1.forEach(m => { [m.t1, m.t2].forEach(x => { if (x) playoffSet[String(x)] = 1; }); });
-  const bracketDone = !!champ;
-
-  const possible = id => d.stats[id] ? d.stats[id].possible : 0;
-  const order = []; // [{rosterId, pick, basis}]
-
-  if (bracketDone) {
-    const nonPlayoff = ids.filter(id => !playoffSet[id]).sort((a,b) => possible(a) - possible(b));
-    nonPlayoff.forEach((id, i) => order.push({ id: id, pick: i + 1, basis: 'Missed playoffs · ' + possible(id).toFixed(0) + ' pts possible' }));
-
-    const semiLosers = Object.keys(playoffSet).filter(id => id !== champ && id !== runnerUp);
-    const thirdWeek = thirdMatch ? d.pstart + ((thirdMatch.r || 2) - 1) : null;
-    const ppThatWeek = id => {
-      const wk = thirdWeek && d.byWeek[thirdWeek];
-      const m = wk && wk.find(x => String(x.roster_id) === id);
-      return m ? bestBallPoints(m.players_points || {}) : possible(id);
-    };
-    semiLosers.sort((a,b) => ppThatWeek(a) - ppThatWeek(b));
-    semiLosers.forEach((id, i) => order.push({ id: id, pick: 5 + i, basis: '3rd-place game · ' + ppThatWeek(id).toFixed(0) + ' pts possible' }));
-    if (runnerUp) order.push({ id: runnerUp, pick: 7, basis: 'Runner-up' });
-    if (champ) order.push({ id: champ, pick: 8, basis: 'Champion' });
-  } else {
-    // Season in progress — project from points possible, worst first.
-    ids.slice().sort((a,b) => possible(a) - possible(b)).forEach((id, i) =>
-      order.push({ id: id, pick: i + 1, basis: possible(id).toFixed(0) + ' pts possible (projected)' }));
-  }
-
-  order.sort((a,b) => a.pick - b.pick);
+  const res = leagueDraftOrder();
+  if (!res) return rules + `<div class="info-banner">No completed scoring weeks yet for ${state.league.season} in this view. Switch to Live to see partial scores.</div>`;
+  const order = res.order;
+  const bracketDone = res.bracketDone;
 
   let html = `<div class="info-banner">${d.live ? 'LIVE — includes the active, partially scored week' : 'Completed weeks only — through week '+Math.max(0,d.throughWeek)}. Draft positions remain estimated until finalized.</div>` + rules;
   if (!bracketDone) html += `<div class="info-banner">Estimated, not finalized — Projected order — playoffs haven't finished, so this ranks everyone by points possible so far. Finish-based picks (5–8) lock in once the bracket completes.</div>`;
@@ -5561,15 +5761,19 @@ async function loadNotes() {
   });
 }
 
-function unlockNotes() {
-  const pass = prompt('Enter league notes passcode:');
-
+async function unlockNotes() {
+  const pass = await appPrompt('Enter the league notes passcode to add or edit notes.', {
+    title: 'Unlock notes', password: true, placeholder: 'Passcode', okText: 'Unlock'
+  });
+  if (pass === null) return false;
   if (pass === NOTE_PASSCODE) {
     state.notesUnlocked = true;
     renderLeagueNotes();
-  } else if (pass !== null) {
-    alert('Incorrect passcode.');
+    toast('Notes unlocked.', 'ok');
+    return true;
   }
+  toast('Incorrect passcode.', 'err');
+  return false;
 }
 
 function showNoteForm() {
@@ -5641,7 +5845,7 @@ async function saveNote() {
   const description = document.getElementById('noteDescription').value.trim();
 
   if (!header || !description) {
-    alert('Add both a header and description.');
+    toast('Add both a header and a description.', 'err');
     return;
   }
 
@@ -5704,7 +5908,8 @@ async function deleteNote(noteId) {
     return;
   }
 
-  const ok = confirm('Delete this league note?');
+  const ok = await appConfirm('Delete this league note? This can’t be undone.',
+    { title: 'Delete note', okText: 'Delete', danger: true });
   if (!ok) return;
 
   await db.collection(NOTES_COLLECTION).doc(noteId).delete();
