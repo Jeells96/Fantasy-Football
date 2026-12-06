@@ -942,39 +942,21 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .ms-num b.pre { color:var(--muted); }
 .ms-proj { font-family:'DM Mono',monospace; font-size:.62rem; color:var(--muted); }
 .ms-game { white-space:nowrap; }
+
+/* News rows are Scores rows: same grid, same columns. The <details> wrapper is the row,
+   so the summary carries the grid and the stories drop in underneath. */
+.news-row { display:block; padding:0; }
+.news-row > summary { display:grid; grid-template-columns:30px minmax(0,1fr) auto; gap:1px 7px;
+  align-items:baseline; padding:5px 9px; cursor:pointer; list-style:none; }
+.news-row > summary::-webkit-details-marker { display:none; }
+.news-right { display:flex; align-items:center; gap:6px; }
+.news-when { font-family:'DM Mono',monospace; font-size:.62rem; color:var(--muted); white-space:nowrap; }
+.news-head { color:var(--text); }
+.news-row[open] .news-head { color:var(--muted); }
+.news-row .news-body { padding:0 9px 8px 46px; margin-top:0; }
 .ms-game.live { color:var(--green); }
 .ms-game.done { color:var(--muted); }
 
-.news-card {
-  background:var(--card);
-  border:1px solid var(--border);
-  border-radius:10px;
-  padding:9px 12px;
-}
-.news-card summary {
-  cursor:pointer;
-  list-style:none;
-}
-.news-card summary::-webkit-details-marker { display:none; }
-/* One line: name and position on the left, date and the hide control on the right. It used
-   to wrap to two, which cost a card's worth of screen every few players. */
-.news-sum-top {
-  display:flex;
-  justify-content:space-between;
-  gap:8px;
-  align-items:baseline;
-  flex-wrap:nowrap;
-}
-.news-sum-top > .team-with-avatar { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.news-sum-top > .tx-date { flex:none; display:flex; align-items:center; gap:6px; white-space:nowrap; }
-.news-headline {
-  color:var(--text);
-  font-weight:600;
-  font-size:.82rem;
-  line-height:1.35;
-  margin-top:3px;
-}
-.news-card[open] .news-headline { display:none; }
 .mt-row { display:flex; justify-content:space-between; gap:8px; align-items:baseline; flex-wrap:wrap; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:7px 12px; font-size:.84rem; }
 .mt-nonews { color:var(--muted); font-style:italic; }
 .mt-hide { margin-left:0; background:none; border:1px solid var(--border); border-radius:6px;
@@ -1209,8 +1191,24 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   font-size:.82rem; color:var(--muted); }
 .gl-sum b { color:var(--text); font-family:'DM Mono',monospace; }
 .gl-wrap { -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+/* Week, opponent and points stay put while the stat columns scroll under them — without
+   them anchored you lose track of which row you're reading. Sticky cells need their own
+   opaque background, and the row stripe is painted over it so they still match the row. */
+.gl-table th.gl-stick, .gl-table td.gl-stick { position:sticky; z-index:2;
+  background-color:var(--card); background-clip:padding-box; }
+.gl-table th.gl-stick { z-index:4; background-color:var(--surface); }
+.gl-table tr:nth-child(even) td.gl-stick {
+  background-image:linear-gradient(rgba(255,255,255,.03),rgba(255,255,255,.03)); }
+.gl-table tr.gl-off td.gl-stick {
+  background-image:linear-gradient(rgba(255,255,255,.02),rgba(255,255,255,.02)); }
+.gl-wrap { --gl-l2:32px; --gl-l3:80px; }
+.gl-table .gl-s1 { left:0; }
+.gl-table .gl-s2 { left:var(--gl-l2); }
+.gl-table .gl-s3 { left:var(--gl-l3); box-shadow:7px 0 7px -4px rgba(0,0,0,.8); }
+.gl-table tr.gl-off td:not(.gl-stick) { text-align:left; }
 .gl-table { font-size:.8rem; }
 .gl-table th, .gl-table td { text-align:center; white-space:nowrap; padding:7px 9px; }
+.gl-table .pick-num { width:32px; font-size:1rem; }
 .gl-table th:first-child, .gl-table td:first-child { text-align:left; }
 .gl-opp { font-family:'DM Mono',monospace; color:var(--muted); }
 .gl-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--text);
@@ -1280,6 +1278,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pc-head { display:flex; align-items:center; gap:14px; margin-bottom:14px; }
 .pc-photo { width:64px; height:64px; border-radius:50%; object-fit:cover; background:var(--surface); border:1px solid var(--border); flex:none; }
 .pc-head h2 { font-family:'Bebas Neue',sans-serif; font-size:1.8rem; letter-spacing:1.5px; color:var(--accent); }
+/* Traded picks read as picks, not as the player they later became. */
+.tb-slot { font-family:'DM Mono',monospace; font-size:.84rem; color:var(--text); }
+.tb-became { display:block; font-size:.76rem; color:var(--muted); margin:1px 0 0 2px; }
+.tb-became .pos-badge { transform:scale(.88); transform-origin:left center; }
+.tb-row-pick > span:first-child { line-height:1.3; }
 .pc-aspick { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:.5px;
   text-transform:uppercase; color:var(--accent); margin:0 0 4px 2px; }
 .pc-rating { background:rgba(0,0,0,.2); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:8px; display:inline-block; min-width:220px; }
@@ -4945,8 +4948,14 @@ function tradeCardHtml(tr, opts) {
       ${(s.items || []).map(it => {
         const nameHtml = it.pid ? pLink(it.pid) : escHtml(it.label);
         const rowCls = (hl && String(it.pid) === hl) ? ' pc-hl' : '';
-        const via = it.via ? ` <span class="tb-via">via ${escHtml(it.via)}</span>` : '';
-        return `<div class="tb-row${rowCls}"><span>${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}${via}</span><span class="tb-val">${fmt(it.value)}</span></div>`;
+        /* A pick that has since been drafted used to read "Ashton Jeanty via 2025 1.01",
+           which looks like the player was traded. What changed hands was the pick, so the
+           pick leads and the player it became follows it. */
+        const asset = it.via
+          ? `<span class="pos-badge pos-pick">PICK</span> <b class="tb-slot">${escHtml(it.via)}</b>
+             <span class="tb-became">became ${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}</span>`
+          : `${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}`;
+        return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${fmt(it.value)}</span></div>`;
       }).join('') || '<div class="tb-meta">—</div>'}
       <div class="tb-side-total">Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
     </div>`;
@@ -5247,7 +5256,22 @@ async function fillGameLog(pid) {
   // The card may have been closed or swapped to another player while this was in flight.
   if (state.playerCardPid !== pid) return;
   const el = document.getElementById('glArea');
-  if (el) el.innerHTML = gameLogHtml(pid, season, data);
+  if (el) { el.innerHTML = gameLogHtml(pid, season, data); glPinColumns(el); }
+}
+
+/* The sticky columns' left offsets have to be their real rendered widths, which depend on
+   the font and the longest opponent in the table. Declaring them in CSS left the columns
+   a pixel or two out as soon as you scrolled, so measure once and set them. */
+function glPinColumns(root) {
+  const row = root.querySelector('.gl-table tbody tr');
+  const wrap = root.querySelector('.gl-wrap');
+  if (!row || !wrap) return;
+  const c = row.querySelectorAll('td');
+  if (c.length < 3) return;
+  const w1 = c[0].getBoundingClientRect().width;
+  const w2 = c[1].getBoundingClientRect().width;
+  wrap.style.setProperty('--gl-l2', w1 + 'px');
+  wrap.style.setProperty('--gl-l3', (w1 + w2) + 'px');
 }
 
 function gameLogHtml(pid, season, data) {
@@ -5277,7 +5301,9 @@ function gameLogHtml(pid, season, data) {
     const didPlay = w && st.gp;
 
     if (!didPlay) {
-      rows += `<tr class="gl-off"><td class="pick-num">${wk}</td><td colspan="${4 + cols.length}">${w ? 'Did not play' : 'Bye'}</td></tr>`;
+      rows += `<tr class="gl-off"><td class="pick-num gl-stick gl-s1">${wk}</td>` +
+        `<td class="gl-stick gl-s2">—</td><td class="gl-stick gl-s3">—</td>` +
+        `<td colspan="${2 + cols.length}">${w ? 'Did not play' : 'Bye'}</td></tr>`;
       return;
     }
 
@@ -5293,9 +5319,9 @@ function gameLogHtml(pid, season, data) {
     const opp = w.opponent ? (w.is_away_team ? '@' : '') + w.opponent : '—';
 
     rows += `<tr>
-      <td class="pick-num">${wk}</td>
-      <td class="gl-opp">${escHtml(opp)}</td>
-      <td class="gl-pts">${pts.toFixed(2)}</td>
+      <td class="pick-num gl-stick gl-s1">${wk}</td>
+      <td class="gl-opp gl-stick gl-s2">${escHtml(opp)}</td>
+      <td class="gl-pts gl-stick gl-s3">${pts.toFixed(2)}</td>
       <td class="${rkCls}">${rk == null ? '—' : rk}</td>
       <td class="${snapCls}">${snapPct == null ? '—' : snapPct + '%'}</td>
       ${cols.map(c => {
@@ -5316,7 +5342,7 @@ function gameLogHtml(pid, season, data) {
     </div>`;
 
   return picker + summary + `<div class="draft-board gl-wrap"><table class="board-table gl-table">
-      <thead><tr><th>WK</th><th>OPP</th><th>FPTS</th><th>RK</th><th>SNP</th>
+      <thead><tr><th class="gl-stick gl-s1">WK</th><th class="gl-stick gl-s2">OPP</th><th class="gl-stick gl-s3">FPTS</th><th>RK</th><th>SNP</th>
         ${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody></table></div>`;
 }
@@ -6950,11 +6976,10 @@ async function loadMyTeamScores(rid, quiet) {
   const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
   if (!m && !roster) { target.innerHTML = '<div class="empty">No roster found.</div>'; return; }
 
-  // Sleeper's slot names are too wide for a 30px gutter, so abbreviate the long ones.
-  const SLOT_SHORT = { SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' };
-  const shortSlot = x => SLOT_SHORT[x] || x;
+  // Same slot labels the News view uses, so the two read identically.
   const slots = (state.league && state.league.roster_positions || [])
-    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI').map(shortSlot);
+    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI')
+    .map(x => ({ SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' })[x] || x);
   const starters = ((m && m.starters) || []).map(String);
   const onRoster = ((m && m.players) || (roster && roster.players) || []).map(String);
   const bench = onRoster.filter(pid => pid && pid !== '0' && starters.indexOf(pid) === -1);
@@ -7146,6 +7171,21 @@ async function loadMyTeam(rid) {
 }
 
 // Split out from the loader so hiding a player repaints without refetching anything.
+/* The lineup this week: starters with their slot labels, then the bench. Scores and News
+   both lay out from this, so the two views read identically. */
+function rosterLineup(rid) {
+  const wk = currentNflWeek();
+  const SLOT_SHORT = { SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' };
+  const slots = (state.league && state.league.roster_positions || [])
+    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI').map(x => SLOT_SHORT[x] || x);
+  const m = (state.matchupsByWeek[wk] || []).find(x => String(x.roster_id) === String(rid));
+  const slotOf = {};
+  ((m && m.starters) || []).forEach((pid, i) => {
+    if (pid && pid !== '0' && slotOf[String(pid)] == null) slotOf[String(pid)] = slots[i] || '';
+  });
+  return { slotOf: slotOf, isStarter: pid => slotOf[String(pid)] != null };
+}
+
 function paintMyTeamNews() {
   // A news fetch started before the user switched to Scores must not paint over it.
   if (!viewActive('teams', 'myteam') || myTeamView() !== 'news') return;
@@ -7154,26 +7194,30 @@ function paintMyTeamNews() {
   const data = rid != null && state.newsByTeam[rid];
   if (!target || !data) return;
   const M = buildValueModel();
+  const LU = rosterLineup(rid);
 
-  const entry = pid => {
-    const items = (data.byPid || {})[pid];
-    return (items && items.length) ? newsGroupHtml({ pid: pid, items: items }) : myTeamPlayerRow(pid, M);
-  };
+  const entry = pid => newsRowHtml(pid, (data.byPid || {})[pid], M, LU);
 
   let html = '';
   if (data.error) html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
 
   const ordered = data.ordered || [];
-  const shown = ordered.filter(pid => !newsIsHidden(pid));
+  const live = ordered.filter(pid => !newsIsHidden(pid));
   const hidden = ordered.filter(pid => newsIsHidden(pid));
+  const starters = live.filter(LU.isStarter);
+  const bench = live.filter(pid => !LU.isStarter(pid));
 
   if (!ordered.length) {
     html += `<div class="empty">No roster players found.</div>`;
   } else {
-    html += `<div class="list-stack">` + shown.map(entry).join('') + `</div>`;
+    html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
+      (starters.length ? starters.map(entry).join('') : '<div class="empty">No lineup set for this week.</div>') +
+      `</div>`;
+    html += `<div class="ms-sec">Bench <span class="tb-meta">${bench.length}</span></div><div class="ms-list">` +
+      (bench.length ? bench.map(entry).join('') : '<div class="empty">Bench is empty.</div>') + `</div>`;
     if (hidden.length) {
-      html += `<div class="ms-sec">Hidden <span class="tb-meta">${hidden.length}</span></div>`;
-      html += `<div class="list-stack mt-hidden">` + hidden.map(entry).join('') + `</div>`;
+      html += `<div class="ms-sec">Hidden <span class="tb-meta">${hidden.length}</span></div>` +
+        `<div class="ms-list mt-hidden">` + hidden.map(entry).join('') + `</div>`;
     }
   }
 
@@ -7189,6 +7233,45 @@ function paintMyTeamNews() {
   target.innerHTML = html;
 }
 
+/* One News row, built on the same grid as a Scores row: slot, name, a figure on the right
+   and a second line underneath. Where Scores puts points and a stat line, News puts the
+   date and the latest headline. A player with stories is a <details> that opens to the
+   full set; one without is the same row, inert. */
+function newsRowHtml(pid, items, M, LU) {
+  const p = state.players[String(pid)] || {};
+  const slot = LU.slotOf[String(pid)] != null ? LU.slotOf[String(pid)] : (p.position || '');
+  const head = (right, sub, subCls) => `
+    <span class="ms-slot">${escHtml(slot)}</span>
+    <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
+    <span class="ms-num news-right">${right}${newsHideBtn(pid)}</span>
+    <span class="ms-sub tb-meta ${subCls || ''}">${sub}</span>`;
+
+  const meta = escHtml([p.position, p.team || 'FA'].filter(Boolean).join(' · '));
+
+  if (!items || !items.length) {
+    return `<div class="ms-row">${head(
+      `<span class="news-when">${Math.round(M.dynValue(pid)).toLocaleString()}</span>`,
+      `${meta} · <span class="mt-nonews">no recent news</span>`)}</div>`;
+  }
+
+  const latest = items[0];
+  const more = items.length - 1;
+  const story = n => `
+    <div class="news-story">
+      <div class="tx-date">${escHtml([n.source, newsDate(n.published)].filter(Boolean).join(' · '))}</div>
+      ${n.title ? `<div class="news-title">${escHtml(n.title)}</div>` : ''}
+      ${n.description ? `<div class="tx-line">${escHtml(n.description)}</div>` : ''}
+      ${n.analysis && n.analysis !== n.description ? `<div class="trade-why">${escHtml(n.analysis)}</div>` : ''}
+    </div>`;
+
+  return `<details class="ms-row news-row">
+    <summary>${head(
+      `<span class="news-when">${escHtml(newsDateShort(latest.published))}${more > 0 ? ' +' + more : ''}</span>`,
+      `${meta} · <span class="news-head">${escHtml(latest.title || latest.description || '')}</span>`)}</summary>
+    <div class="news-body">${items.map(story).join('')}</div>
+  </details>`;
+}
+
 // The hide/unhide control that rides on every roster entry in the News list.
 function newsHideBtn(pid) {
   const off = newsIsHidden(pid);
@@ -7197,51 +7280,18 @@ function newsHideBtn(pid) {
     onclick="return newsToggleHidden('${pid}', event)">${off ? 'Show' : 'Hide'}</button>`;
 }
 
-// A roster player with no recent news: a compact row (position, name, dynasty value).
-function myTeamPlayerRow(pid, M) {
-  const p = state.players[String(pid)] || {};
-  const pos = p.position || '';
-  return `<div class="mt-row">
-    <span class="team-with-avatar">${pos ? `<span class="pos-badge pos-${pos.toLowerCase()}">${pos}</span> ` : ''}<b>${pLink(pid)}</b>${playerInjuryTag(pid)}
-      <span class="tx-date">${escHtml([p.team, p.age ? 'Age ' + p.age : ''].filter(Boolean).join(' · '))}</span></span>
-    <span class="tx-date mt-right">${Math.round(M.dynValue(pid)).toLocaleString()} · <span class="mt-nonews">no recent news</span> ${newsHideBtn(pid)}</span>
-  </div>`;
+// Short form for the row; the full date stays on each story inside.
+function newsDateShort(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, sameYear ? { month:'short', day:'numeric' }
+                                                  : { month:'short', day:'numeric', year:'2-digit' });
 }
 
 function newsDate(ts) {
   if (!ts) return '';
   return new Date(ts).toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
-}
-
-// One player = one collapsed card showing the latest headline; expands to every story.
-function newsGroupHtml(g) {
-  const p = state.players[String(g.pid)] || {};
-  const posMeta = [p.position, p.team].filter(Boolean).join(' · ');
-  const latest = g.items[0];
-  const more = g.items.length - 1;
-
-  const story = (n, i) => `
-    <div class="news-story">
-      <div class="tx-date">${escHtml([n.source, newsDate(n.published)].filter(Boolean).join(' · '))}</div>
-      ${n.title ? `<div class="news-title">${escHtml(n.title)}</div>` : ''}
-      ${n.description ? `<div class="tx-line">${escHtml(n.description)}</div>` : ''}
-      ${n.analysis && n.analysis !== n.description ? `<div class="trade-why">${escHtml(n.analysis)}</div>` : ''}
-    </div>
-  `;
-
-  return `
-    <details class="news-card">
-      <summary>
-        <div class="news-sum-top">
-          <span class="team-with-avatar"><b>${pLink(g.pid)}</b>${playerInjuryTag(g.pid)}
-            <span class="tx-date">${escHtml(posMeta)}</span></span>
-          <span class="tx-date">${escHtml(newsDate(latest.published))}${more > 0 ? ' · +' + more : ''}${newsHideBtn(g.pid)}</span>
-        </div>
-        <div class="news-headline">${escHtml(latest.title || latest.description)}</div>
-      </summary>
-      <div class="news-body">${g.items.map(story).join('')}</div>
-    </details>
-  `;
 }
 
 /* ---------- settings ---------- */
