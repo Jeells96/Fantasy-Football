@@ -1065,6 +1065,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-pl .live-own { margin-left:auto; }
 .live-pts.zero { color:var(--muted); }
 .live-day { color:var(--text); font-family:'DM Mono',monospace; }
+.live-proj { display:block; font-family:'DM Mono',monospace; font-size:.66rem; color:var(--muted); }
+.live-pick { margin-bottom:8px; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
   padding:1px 5px; border:1px solid transparent; }
 .live-slot.start { color:var(--green); border-color:rgba(74,232,160,.45); background:rgba(74,232,160,.1); }
@@ -1430,6 +1432,8 @@ function freshState() {
     draftDetails:{},
     draftPicksBySeason:{},
     nflState:null,
+    projections:null,
+    projectionsLoading:false,
     availableYears:[],
     selectedDraftYear:null,
     selectedWeek:null,
@@ -1456,7 +1460,7 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
-    live:{ plays:{}, sl:null, starters:null, today:null, sig:'', filter:'all', err:null, slErr:null,
+    live:{ plays:{}, sl:null, starters:null, today:null, todayCut:null, view:'', sig:'', filter:'all', err:null, slErr:null,
            timer:null, lastAt:0, loading:false,
            startersOnly:(function(){ try { return localStorage.getItem('ff.liveStarters') === '1'; } catch(e) { return false; } })() },
     // Trade builder: does tapping a player add it to the deal, or open its card?
@@ -5550,6 +5554,8 @@ async function loadMatchups(week) {
     }
   }
 
+  try { await loadProjections(week); } catch (e) {}
+
   // The user may have changed league, tab, or week while we were fetching.
   if (s !== state || !viewActive('league', 'matchups') || state.selectedWeek !== week) return;
 
@@ -5587,10 +5593,12 @@ async function loadMatchups(week) {
     pair.forEach(m => {
       const isWinner = scored && (m.points || 0) === top && pair.filter(x => (x.points || 0) === top).length === 1;
 
+      const proj = projForStarters(m.starters);
       html += `
         <div class="matchup-row ${isWinner ? 'winner' : ''}">
           <span class="team-with-avatar">${avatarHtml(m.roster_id)}${teamLink(m.roster_id)}</span>
-          <span class="matchup-points">${(m.points || 0).toFixed(2)}</span>
+          <span class="matchup-points">${(m.points || 0).toFixed(2)}${
+            proj ? `<span class="live-proj">proj ${proj.toFixed(1)}</span>` : ''}</span>
         </div>
       `;
     });
@@ -5741,6 +5749,42 @@ function txCardHtml(t) {
 
 /* Players: search any NFL player and open their full league history. With no query it falls
    back to what's trending across Sleeper, so the view is useful before you type anything. */
+/* ---------- Sleeper projections ----------
+   Sleeper publishes a weekly projection per player. Fetched once per week and cached, it
+   gives every matchup a projected total alongside the live one. Players with no projection
+   (bye, inactive, deep bench) simply contribute nothing. */
+async function loadProjections(week) {
+  const s = state;
+  if (s.projections && String(s.projections.week) === String(week)) return s.projections;
+  if (s.projectionsLoading) return null;
+  s.projectionsLoading = true;
+  try {
+    const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+    const d = await fetchJSON(API + '/projections/nfl/regular/' + season + '/' + week);
+    if (s === state) s.projections = { week: String(week), byId: d || {} };
+  } catch (e) {
+    if (s === state) s.projections = { week: String(week), byId: {} };
+  }
+  s.projectionsLoading = false;
+  return s.projections;
+}
+
+// Projected points for one player, read in this league's scoring format.
+function projPoints(pid) {
+  const pr = state.projections && state.projections.byId[String(pid)];
+  if (!pr) return 0;
+  const sc = state.league && state.league.scoring_settings;
+  const rec = sc && sc.rec != null ? sc.rec : 1;
+  const key = rec === 0 ? 'pts_std' : (rec === 0.5 ? 'pts_half_ppr' : 'pts_ppr');
+  return Number(pr[key] || 0);
+}
+
+// Projected total for a roster's starting lineup this week.
+function projForStarters(starters) {
+  return (starters || []).filter(x => x && x !== '0')
+    .reduce((t, pid) => t + projPoints(pid), 0);
+}
+
 /* ---------- live scoring ----------
    Sleeper's own play feed (the one behind Sleeper Zone) is reachable through its GraphQL
    `plays` query, and it beats piecing this together from elsewhere: every play carries a
@@ -5890,7 +5934,7 @@ async function liveLoadSleeper() {
   const mine = myRosterId();
   const me = m.find(x => String(x.roster_id) === String(mine));
   const opp = me ? m.find(x => x.matchup_id === me.matchup_id && String(x.roster_id) !== String(mine)) : null;
-  L.sl = { week: wk, me: me || null, opp: opp || null };
+  L.sl = { week: wk, me: me || null, opp: opp || null, all: m };
 
   // Who is actually in a lineup this week — rebuilt every poll, since it changes weekly
   // (and mid-week, when someone sets their lineup).
@@ -5900,9 +5944,21 @@ async function liveLoadSleeper() {
   }));
   L.starters = starters;
 
-  // Each player's running total for the week, so a play can be read against their day.
+  /* Each player's running total for the week. players_points is authoritative but lags the
+     play feed by up to a minute, so on its own it shows the total from *before* the play
+     you're looking at. Remember when each player's official figure last moved, and add any
+     of their plays that happened after that — Sleeper cannot have counted those yet, so
+     there's no double counting, and the moment it catches up the anchor moves forward and
+     the adjustment falls away. */
   const today = {};
   m.forEach(r => Object.keys(r.players_points || {}).forEach(pid => { today[pid] = r.players_points[pid]; }));
+  const prev = L.today || null;
+  const cuts = L.todayCut || {};
+  const now2 = Date.now();
+  Object.keys(today).forEach(pid => {
+    if (!prev || prev[pid] === undefined || prev[pid] !== today[pid]) cuts[pid] = now2;
+  });
+  L.todayCut = cuts;
   L.today = today;
 }
 
@@ -5918,12 +5974,30 @@ async function liveTick() {
   }
   try { await liveLoadSleeper(); L.slErr = null; }
   catch (e) { L.slErr = e.message || String(e); }
+  try { await loadProjections(currentNflWeek()); } catch (e) {}
   L.lastAt = Date.now();
   L.loading = false;
   if (viewActive('league', 'live')) livePaint();
 }
 
-function liveSetFilter(f) { state.live.filter = f; livePaint(); }
+function liveSetFilter(f) { state.live.filter = f; state.live.sig = ''; livePaint(); }
+
+// Which matchup the score line and the Matchup filter follow. Defaults to yours.
+function liveSetView(rid) { state.live.view = String(rid || ''); state.live.sig = ''; livePaint(); }
+
+// Official total, plus any of this player's plays Sleeper hasn't folded in yet.
+function liveTodayTotal(pid) {
+  const L = state.live;
+  if (!L.today || L.today[pid] == null) return null;
+  let t = L.today[pid];
+  const cut = (L.todayCut || {})[pid] || 0;
+  Object.keys(L.plays).forEach(k => {
+    const e = L.plays[k];
+    if (e.ts <= cut) return;
+    e.players.forEach(pp => { if (pp.pid === pid && pp.pts != null) t += pp.pts; });
+  });
+  return Math.round(t * 100) / 100;
+}
 
 function liveToggleStarters() {
   const L = state.live;
@@ -5945,10 +6019,21 @@ function renderLive() {
   }, LIVE_POLL_MS);
 }
 
+// The pair currently on screen — yours unless another matchup has been chosen.
+function liveViewPair() {
+  const L = state.live, sl = L.sl;
+  if (!sl || !sl.all) return { a: sl && sl.me, b: sl && sl.opp };
+  const want = L.view || (sl.me && String(sl.me.roster_id)) || '';
+  const a = sl.all.find(x => String(x.roster_id) === String(want)) || sl.me;
+  if (!a) return { a: null, b: null };
+  const b = sl.all.find(x => x.matchup_id === a.matchup_id && String(x.roster_id) !== String(a.roster_id));
+  return { a: a, b: b || null };
+}
+
 function liveMatchupRosters() {
-  const sl = state.live.sl, out = {};
-  if (sl && sl.me) out[String(sl.me.roster_id)] = 1;
-  if (sl && sl.opp) out[String(sl.opp.roster_id)] = 1;
+  const pr = liveViewPair(), out = {};
+  if (pr.a) out[String(pr.a.roster_id)] = 1;
+  if (pr.b) out[String(pr.b.roster_id)] = 1;
   return out;
 }
 
@@ -5995,17 +6080,40 @@ function livePaint() {
   const nLive = Object.keys(liveGames).length;
 
   const sl = L.sl;
+  const pair = liveViewPair();
   let scoreLine = '';
-  if (sl && sl.me) {
-    const mp = (sl.me.points || 0).toFixed(1);
-    const op = sl.opp ? (sl.opp.points || 0).toFixed(1) : null;
-    const lead = sl.opp ? (sl.me.points || 0) - (sl.opp.points || 0) : 0;
+  if (sl && pair.a) {
+    const side = (r, win) => {
+      const pts = (r.points || 0).toFixed(1);
+      const pj = projForStarters(r.starters);
+      return `<span class="live-side ${win ? 'up' : ''}">${escHtml(teamName(r.roster_id))} <b>${pts}</b>${
+        pj ? `<span class="live-proj">proj ${pj.toFixed(1)}</span>` : ''}</span>`;
+    };
+    const lead = pair.b ? (pair.a.points || 0) - (pair.b.points || 0) : 0;
     scoreLine = `<div class="live-score">
-      <span class="live-side ${lead >= 0 ? 'up' : ''}">${escHtml(teamName(sl.me.roster_id))} <b>${mp}</b></span>
-      ${sl.opp ? `<span class="live-vs">vs</span>
-        <span class="live-side ${lead < 0 ? 'up' : ''}"><b>${op}</b> ${escHtml(teamName(sl.opp.roster_id))}</span>` : ''}
-      <span class="tb-meta live-asof">week ${sl.week} · league totals from Sleeper</span>
+      ${side(pair.a, lead >= 0)}
+      ${pair.b ? `<span class="live-vs">vs</span>${side(pair.b, lead < 0)}` : ''}
+      <span class="tb-meta live-asof">week ${sl.week} · live totals and projections from Sleeper</span>
     </div>`;
+
+    // Pick any matchup in the league, not just your own.
+    const seen = {}, opts = [];
+    (sl.all || []).forEach(r => {
+      if (seen[r.matchup_id]) return;
+      seen[r.matchup_id] = 1;
+      const o = (sl.all || []).find(x => x.matchup_id === r.matchup_id && String(x.roster_id) !== String(r.roster_id));
+      opts.push({ rid: String(r.roster_id),
+        label: teamName(r.roster_id) + (o ? ' vs ' + teamName(o.roster_id) : '') });
+    });
+    const curRid = String(pair.a.roster_id);
+    const selected = opts.find(o => o.rid === curRid) ||
+      opts.find(o => (sl.all || []).some(x => x.matchup_id === pair.a.matchup_id && String(x.roster_id) === o.rid));
+    scoreLine = `<div class="year-selector live-pick">
+        <span class="section-label" style="margin:0;">Matchup</span>
+        <select class="year-select" aria-label="Which matchup to show" onchange="liveSetView(this.value)">
+          ${opts.map(o => `<option value="${o.rid}" ${selected && o.rid === selected.rid ? 'selected' : ''}>${escHtml(o.label)}</option>`).join('')}
+        </select>
+      </div>` + scoreLine;
   }
 
   const stamp = L.lastAt ? new Date(L.lastAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'}) : '';
@@ -6045,7 +6153,8 @@ function livePaint() {
           ${ptsTag(p.pts)}
           <span class="live-plname">${pLink(p.pid)}</span>${slot}
           <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}${
-            (L.today && L.today[p.pid] != null) ? ' · <b class="live-day">' + L.today[p.pid].toFixed(1) + '</b> today' : ''}</span>
+            (function(){ const tt = liveTodayTotal(p.pid);
+              return tt == null ? '' : ' · <b class="live-day">' + tt.toFixed(1) + '</b> today'; })()}</span>
           <span class="live-own ${cls}">${escHtml(own)}</span>
         </div>`;
       }).join('');
@@ -6074,7 +6183,7 @@ function livePaint() {
      whole list is rebuilt, and new plays arrive at the top, so everything below shifts
      down. Two guards. Skip the repaint entirely when nothing has actually changed, and
      when it has, pin the row you were looking at to the same place on screen. */
-  const sig = [L.filter, L.startersOnly, shown.length, (shown[0] || {}).id,
+  const sig = [L.filter, L.startersOnly, L.view, shown.length, (shown[0] || {}).id,
                sl && sl.me && sl.me.points, sl && sl.opp && sl.opp.points, L.err].join('|');
   if (sig === L.sig && el.childElementCount) return;
   L.sig = sig;
