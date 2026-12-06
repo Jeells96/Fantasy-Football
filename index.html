@@ -1568,6 +1568,9 @@ function freshState() {
     availableYears:[],
     selectedDraftYear:null,
     selectedWeek:null,
+    matchupsAt:{},
+    cardTimer:null,
+    viewTimer:null,
     mtWeek:null,
     matchupsByWeek:{},
     transactions:null,
@@ -1845,6 +1848,7 @@ function showTab(tab, sub) {
 
   renderNav();
   liveStop();        // any live-scoring polling belongs to the view we're leaving
+  viewPollStop();
   renderTab();
   // Start each view at the top so its headers are visible (don't inherit the prior scroll).
   window.scrollTo(0, 0);
@@ -2502,6 +2506,8 @@ function closeTeamCard() {
   const root = document.getElementById('modalRoot');
   if (root) root.innerHTML = '';
   document.body.classList.remove('modal-open');
+  state.matchupCardRid = null;
+  if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
 }
 
 document.addEventListener('keydown', e => {
@@ -5781,14 +5787,28 @@ function selectWeek(week) {
   renderMatchups();
 }
 
-// Fetch one week's matchups if we don't already hold them. Not tied to any view, so the
-// matchup card, the Live board and My Team > Scores can all wait on the same call.
-async function ensureWeekMatchups(week) {
-  if (state.matchupsByWeek[week] === undefined) {
+/* One week's matchups, shared by the matchup card, the Live board and My Team > Scores.
+
+   This used to fetch once and keep the result for the life of the session, which is right
+   for a finished week and wrong for the one being played: Live kept its own copy and
+   refetched every ten seconds, so a player's score moved there while Matchups and Teams
+   went on showing whatever it was when you first opened them. They read the same array
+   now, and the live week is refetched when the one in hand is older than the poll
+   interval. Past weeks never expire — they can't change. */
+const LIVE_TTL_MS = 9000;
+
+function weekIsLive(week) { return Number(week) === Number(currentNflWeek()); }
+
+async function ensureWeekMatchups(week, force) {
+  const at = state.matchupsAt[week] || 0;
+  const stale = force || (weekIsLive(week) && Date.now() - at > LIVE_TTL_MS);
+  if (state.matchupsByWeek[week] === undefined || stale) {
     try {
-      state.matchupsByWeek[week] = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + week) || [];
+      const d = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + week);
+      if (d) { state.matchupsByWeek[week] = d; state.matchupsAt[week] = Date.now(); }
+      else if (state.matchupsByWeek[week] === undefined) state.matchupsByWeek[week] = [];
     } catch (e) {
-      state.matchupsByWeek[week] = [];
+      if (state.matchupsByWeek[week] === undefined) state.matchupsByWeek[week] = [];
     }
   }
   return state.matchupsByWeek[week];
@@ -5864,6 +5884,13 @@ async function loadMatchups(week) {
 
   html += `</div>`;
   target.innerHTML = html;
+
+  if (weekIsLive(week)) {
+    viewPollStart(() => {
+      if (viewActive('league', 'matchups') && state.selectedWeek === week) loadMatchups(week);
+      else viewPollStop();
+    });
+  } else viewPollStop();
 }
 
 /* ---------- activity (transactions) ---------- */
@@ -6028,13 +6055,15 @@ async function loadScores(week) {
 
 async function loadWeekStats(week) {
   const s = state;
-  if (s.weekStats && String(s.weekStats.week) === String(week)) return s.weekStats;
+  // Same staleness rule as the matchups: the live week's stat lines move, past weeks don't.
+  if (s.weekStats && String(s.weekStats.week) === String(week) &&
+      !(weekIsLive(week) && Date.now() - (s.weekStats.at || 0) > LIVE_TTL_MS)) return s.weekStats;
   try {
     const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
     const d = await fetchJSON(API + '/stats/nfl/regular/' + season + '/' + week);
-    if (s === state) s.weekStats = { week: String(week), byId: d || {} };
+    if (s === state) s.weekStats = { week: String(week), byId: d || {}, at: Date.now() };
   } catch (e) {
-    if (s === state) s.weekStats = { week: String(week), byId: {} };
+    if (s === state) s.weekStats = { week: String(week), byId: {}, at: Date.now() };
   }
   return s.weekStats;
 }
@@ -6113,15 +6142,16 @@ function gameLineFor(pid) {
    (bye, inactive, deep bench) simply contribute nothing. */
 async function loadProjections(week) {
   const s = state;
-  if (s.projections && String(s.projections.week) === String(week)) return s.projections;
+  if (s.projections && String(s.projections.week) === String(week) &&
+      !(weekIsLive(week) && Date.now() - (s.projections.at || 0) > 60000)) return s.projections;
   if (s.projectionsLoading) return null;
   s.projectionsLoading = true;
   try {
     const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
     const d = await fetchJSON(API + '/projections/nfl/regular/' + season + '/' + week);
-    if (s === state) s.projections = { week: String(week), byId: d || {} };
+    if (s === state) s.projections = { week: String(week), byId: d || {}, at: Date.now() };
   } catch (e) {
-    if (s === state) s.projections = { week: String(week), byId: {} };
+    if (s === state) s.projections = { week: String(week), byId: {}, at: Date.now() };
   }
   s.projectionsLoading = false;
   return s.projections;
@@ -6152,6 +6182,7 @@ function projForStarters(starters) {
 async function openMatchup(rosterId) {
   const root = document.getElementById('modalRoot');
   if (!root) return;
+  if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
   state.matchupCardRid = String(rosterId);
   root.innerHTML = `
     <div class="modal-overlay" onclick="if (event.target === this) closeTeamCard()">
@@ -6169,6 +6200,21 @@ async function openMatchup(rosterId) {
   if (state.matchupCardRid !== String(rosterId)) return;
   const el = document.getElementById('matchupCardBody');
   if (el) el.innerHTML = matchupCardHtml(rosterId, wk);
+
+  // An open card on the live week keeps up with the feed rather than freezing on open.
+  if (weekIsLive(wk)) {
+    state.cardTimer = setInterval(async () => {
+      if (document.hidden) return;
+      const body = document.getElementById('matchupCardBody');
+      if (!body || state.matchupCardRid !== String(rosterId)) {
+        clearInterval(state.cardTimer); state.cardTimer = null; return;
+      }
+      try { await Promise.all([loadScores(wk), loadWeekStats(wk), ensureWeekMatchups(wk)]); } catch (e) {}
+      if (state.matchupCardRid !== String(rosterId)) return;
+      const b2 = document.getElementById('matchupCardBody');
+      if (b2) b2.innerHTML = matchupCardHtml(rosterId, wk);
+    }, LIVE_POLL_MS);
+  }
 }
 
 function matchupCardHtml(rosterId, wk) {
@@ -6197,7 +6243,7 @@ function matchupCardHtml(rosterId, wk) {
     const cell = (m, pid) => {
       if (!pid || pid === '0') return '<div class="mc-side empty"><span class="tb-meta">—</span></div>';
       const pl = state.players[pid] || {};
-      const pts = ((m && m.players_points) || {})[pid];
+      const pts = livePointsFor(pid, ((m && m.players_points) || {})[pid]);
       const g = gameFor(pid);
       const done = g && g.status === 'complete';
       const pre = !g || g.status === 'pre_game';
@@ -6238,6 +6284,17 @@ const LIVE_POLL_MS = 10000;     // the user's cadence: every 10s while the tab i
 
 function liveStop() {
   if (state.live && state.live.timer) { clearInterval(state.live.timer); state.live.timer = null; }
+}
+
+/* Views that show a live week keep themselves current at the same cadence as the Live
+   tab, so you don't have to leave and come back to see a score move. One timer, stopped
+   whenever you navigate. */
+function viewPollStop() {
+  if (state.viewTimer) { clearInterval(state.viewTimer); state.viewTimer = null; }
+}
+function viewPollStart(fn) {
+  viewPollStop();
+  state.viewTimer = setInterval(() => { if (!document.hidden) fn(); }, LIVE_POLL_MS);
 }
 
 // What one play was worth, under this league's rules.
@@ -6388,8 +6445,8 @@ async function liveLoadSleeper() {
   const L = state.live;
   if (!state.nflState) return;
   const wk = currentNflWeek();
-  const m = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + wk).catch(() => null);
-  if (!m) return;
+  const m = await ensureWeekMatchups(wk, true).catch(() => null);
+  if (!m || !m.length) return;
   const mine = myRosterId();
   const me = m.find(x => String(x.roster_id) === String(mine));
   const opp = me ? m.find(x => x.matchup_id === me.matchup_id && String(x.roster_id) !== String(mine)) : null;
@@ -6454,6 +6511,19 @@ function liveTodayTotal(pid) {
     e.players.forEach(pp => { if (pp.pid === pid && pp.pts != null) t += pp.pts; });
   });
   return Math.round(t * 100) / 100;
+}
+
+/* The number the Live log shows for a player. players_points is authoritative but trails
+   the play feed by up to a minute, so anywhere a live week is on screen should use the
+   same adjusted figure the log does — otherwise the same player reads 5.6 in one tab and
+   2.2 in another. Falls back to players_points when the feed hasn't been polled recently
+   (the Live tab was never opened, or was left a while ago). */
+function livePointsFor(pid, fallback) {
+  const L = state.live;
+  if (!L || !L.lastAt || Date.now() - L.lastAt > 60000) return fallback;
+  const t = liveTodayTotal(pid);
+  if (t == null) return fallback;
+  return (fallback != null && fallback > t) ? fallback : t;
 }
 
 function liveToggleStarters() {
@@ -6865,10 +6935,10 @@ function mtSetWeek(w) {
   renderNews();
 }
 
-async function loadMyTeamScores(rid) {
+async function loadMyTeamScores(rid, quiet) {
   const wk = mtScoreWeek();
   const target0 = document.getElementById('myTeamArea');
-  if (target0) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading week ${wk}…</p></div>`;
+  if (target0 && !quiet) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading week ${wk}…</p></div>`;
   try { await Promise.all([ensureWeekMatchups(wk), loadProjections(wk), loadScores(wk), loadWeekStats(wk)]); }
   catch (e) {}
   if (!viewActive('teams', 'myteam') || myTeamView() !== 'scores' || mtScoreWeek() !== wk) return;
@@ -6889,7 +6959,7 @@ async function loadMyTeamScores(rid) {
   const onRoster = ((m && m.players) || (roster && roster.players) || []).map(String);
   const bench = onRoster.filter(pid => pid && pid !== '0' && starters.indexOf(pid) === -1);
 
-  const pts = pid => ((m && m.players_points) || {})[pid];
+  const pts = pid => livePointsFor(pid, ((m && m.players_points) || {})[pid]);
   const row = (pid, slot) => {
     if (!pid || pid === '0') {
       return `<div class="ms-row"><span class="ms-slot">${escHtml(slot || '')}</span>
@@ -6933,6 +7003,14 @@ async function loadMyTeamScores(rid) {
     (bench.length ? bench.map(pid => row(pid, '')).join('') : '<div class="empty">Bench is empty.</div>') + `</div>`;
   html += `<div class="tb-meta" style="margin-top:10px">Big figure is live points, the small one is Sleeper's projection for the week. A dash means the game hasn't kicked off.</div>`;
   target.innerHTML = html;
+
+  if (weekIsLive(wk)) {
+    viewPollStart(() => {
+      if (viewActive('teams', 'myteam') && myTeamView() === 'scores' && weekIsLive(mtScoreWeek())) {
+        loadMyTeamScores(rid, true);
+      } else viewPollStop();
+    });
+  } else viewPollStop();
 }
 
 // Selecting a team here sets "my team" everywhere (saved locally).
