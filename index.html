@@ -1039,44 +1039,65 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 @keyframes livePulse { 70% { box-shadow:0 0 0 7px rgba(232,74,106,0); } 100% { box-shadow:0 0 0 0 rgba(232,74,106,0); } }
 .live-score { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:12px 14px; margin-bottom:10px;
   background:var(--card); border:1px solid var(--border); border-radius:12px; }
-.live-board { margin-bottom:10px; background:var(--card); border:1px solid var(--border); border-radius:12px;
-  overflow:hidden; }
-.live-mu { padding:9px 13px; cursor:pointer; border-top:1px solid var(--border); }
+/* The board is four one-line matchups. Fixed columns so the scores stack into a
+   readable grid instead of drifting with the length of each team name. */
+.live-board { margin-bottom:7px; background:var(--card); border:1px solid var(--border);
+  border-radius:11px; overflow:hidden; }
+.live-mu { display:grid; grid-template-columns:1fr auto auto 16px 1fr auto auto;
+  align-items:baseline; gap:0 5px; padding:4px 9px; line-height:1.15; cursor:pointer;
+  border-top:1px solid var(--border); }
 .live-mu:first-child { border-top:0; }
-.live-mu.mine { background:rgba(74,163,232,.07); box-shadow:inset 3px 0 0 var(--accent); }
-.live-mu:active { background:rgba(255,255,255,.05); }
-.live-mu-side { display:flex; align-items:baseline; gap:8px; padding:2px 0; }
-.live-mu-name { flex:1; min-width:0; font-size:.86rem; color:var(--muted);
+.live-mu.mine { background:rgba(74,163,232,.08); box-shadow:inset 3px 0 0 var(--accent); }
+.live-mu:active { background:rgba(255,255,255,.06); }
+.live-mu .lm-n { min-width:0; font-size:.78rem; color:var(--muted);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.live-mu-side b { flex:none; font-family:'Bebas Neue',sans-serif; font-size:1.3rem; letter-spacing:1px;
-  color:var(--text); min-width:56px; text-align:right; }
-.live-mu-side.up .live-mu-name { color:var(--text); }
-.live-mu-side.up b { color:var(--green); }
-.live-mu-side .live-proj { flex:none; min-width:62px; text-align:right; }
+.live-mu .lm-n.up { color:var(--text); font-weight:600; }
+.live-mu b { font-family:'DM Mono',monospace; font-size:.92rem; color:var(--text);
+  min-width:44px; text-align:right; }
+.live-mu b.up { color:var(--green); }
+.live-mu .lm-p { font-family:'DM Mono',monospace; font-size:.64rem; color:var(--muted);
+  min-width:40px; text-align:right; }
+.live-mu .lm-vs { font-family:'DM Mono',monospace; font-size:.56rem; color:var(--muted);
+  text-align:center; }
+.live-cap { display:flex; align-items:center; gap:5px; flex-wrap:wrap; line-height:1.2;
+  padding:4px 9px; border-top:1px solid var(--border); background:rgba(255,255,255,.02);
+  font-family:'DM Mono',monospace; font-size:.58rem; color:var(--muted); }
+.live-cap .live-dot { flex:none; width:6px; height:6px; }
+.live-cap > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.live-cap .live-upd { margin-left:auto; flex:none; }
+.live-cap .live-diag { flex-basis:100%; color:var(--danger); }
 .live-side { font-size:.95rem; color:var(--muted); }
 .live-side b { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; letter-spacing:1px; color:var(--text); }
 .live-side.up b { color:var(--green); }
 .live-vs { font-family:'DM Mono',monospace; font-size:.7rem; color:var(--muted); }
 .live-asof { flex-basis:100%; }
 .live-diag { flex-basis:100%; }
-.live-filters { margin-top:0; margin-bottom:10px; }
-.live-row { display:flex; gap:11px; padding:10px 12px; background:var(--card);
-  border:1px solid var(--border); border-radius:10px; }
+/* Five controls have to sit on one line — a second row cost a play's worth of screen,
+   and a control you have to scroll sideways to find may as well not be there. */
+.live-filters { margin-top:0; margin-bottom:6px; gap:2px; }
+.live-filters .seg-btn { padding:6px 5px; font-size:.6rem; letter-spacing:.3px; text-align:center; }
+.live-filters .seg-btn .tb-meta { font-size:.55rem; letter-spacing:0; }
+.live-starters .tb-meta { font-size:.58rem; }
+.live-row { display:flex; gap:8px; padding:6px 9px; background:var(--card);
+  border:1px solid var(--border); border-radius:9px; }
 .live-row.hot { border-color:rgba(232,200,74,.5); background:rgba(232,200,74,.06); }
-.live-when { flex:none; width:40px; text-align:center; font-family:'DM Mono',monospace; }
-.live-when b { display:block; font-size:.78rem; color:var(--accent); }
-.live-when span { font-size:.68rem; color:var(--muted); }
+.live-when { flex:none; width:34px; text-align:center; font-family:'DM Mono',monospace; }
+.live-when b { display:block; font-size:.72rem; color:var(--accent); line-height:1.25; }
+.live-when span { font-size:.62rem; color:var(--muted); }
 .live-main { min-width:0; flex:1; }
-.live-text { font-size:.88rem; overflow-wrap:anywhere; }
-.live-meta { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:baseline; margin-top:5px; }
-.live-own { font-size:.8rem; }
+.live-text { font-size:.82rem; line-height:1.3; overflow-wrap:anywhere; }
+.live-where { font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted);
+  margin-left:7px; white-space:nowrap; }
+.live-own { font-size:.72rem; }
 .live-own.me { color:var(--accent); }
 .live-own.opp { color:var(--accent2); }
 .live-row.td { border-left:3px solid var(--green); }
-.live-pl { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; margin-top:5px;
-  padding-top:5px; border-top:1px solid rgba(255,255,255,.05); }
-.live-plname { font-size:.86rem; font-weight:600; }
-.live-pl .live-own { margin-left:auto; }
+.live-pl { margin-top:2px; padding-top:2px; border-top:1px solid rgba(255,255,255,.05); }
+.live-pl-top { display:flex; align-items:baseline; gap:6px; line-height:1.25; }
+.live-pl-sub { font-size:.66rem; line-height:1.3; overflow-wrap:anywhere; }
+.live-plname { font-size:.78rem; font-weight:600; min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.live-pl-top .live-own { margin-left:auto; flex:none; }
 .live-pts.zero { color:var(--muted); }
 .live-day { color:var(--text); font-family:'DM Mono',monospace; }
 .live-proj { display:block; font-family:'DM Mono',monospace; font-size:.66rem; color:var(--muted); }
@@ -1111,6 +1132,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-sub { font-size:.8rem; color:var(--text); opacity:.82; margin-top:4px; overflow-wrap:anywhere; }
 .live-subq { font-family:'DM Mono',monospace; font-size:.66rem; color:var(--accent); margin-right:6px; }
 .live-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--green); }
+#liveArea .list-stack { gap:6px; }
+.live-pl-top .live-pts { flex:none; font-size:.78rem; }
 .live-pts.neg { color:var(--danger); }
 .live-when b { color:inherit; }
 .live-when b .live-pts { font-size:.85rem; }
@@ -6353,40 +6376,41 @@ function livePaint() {
   const liveGames = {}; all.forEach(e => { if (e.ts > cut) liveGames[e.game] = 1; });
   const nLive = Object.keys(liveGames).length;
 
+  const stamp = L.lastAt ? new Date(L.lastAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'}) : '';
   const sl = L.sl;
   const pairs = liveAllPairs();
   let scoreLine = '';
   if (sl && pairs.length) {
     const mineRid = sl.me && String(sl.me.roster_id);
+    /* One line per matchup: name, live score, projected final. Four of them have to fit
+       above the feed without pushing the plays off screen, so this is deliberately terse —
+       the arrow is "heading to", and the full card is a tap away. */
     const side = (r, win) => {
       const pj = projFinalForRoster(r);
-      return `<div class="live-mu-side ${win ? 'up' : ''}">
-        <span class="live-mu-name">${escHtml(teamName(r.roster_id))}</span>
-        <b>${(r.points || 0).toFixed(1)}</b>
-        <span class="live-proj">${pj ? 'proj ' + pj.toFixed(1) : ''}</span>
-      </div>`;
+      return `<span class="lm-n ${win ? 'up' : ''}">${escHtml(teamName(r.roster_id))}</span>
+        <b class="${win ? 'up' : ''}">${(r.points || 0).toFixed(1)}</b>
+        <span class="lm-p">${pj ? '→' + pj.toFixed(1) : ''}</span>`;
     };
     scoreLine = `<div class="live-board">
       ${pairs.map(p => {
         const lead = p.b ? (p.a.points || 0) - (p.b.points || 0) : 0;
         const isMine = mineRid && (String(p.a.roster_id) === mineRid ||
                                    (p.b && String(p.b.roster_id) === mineRid));
-        return `<div class="live-mu ${isMine ? 'mine' : ''}" onclick="openMatchup('${p.a.roster_id}')">
+        return `<div class="live-mu ${isMine ? 'mine' : ''}" onclick="openMatchup('${p.a.roster_id}')"
+            title="Open the full matchup card">
           ${side(p.a, lead >= 0)}
-          ${p.b ? side(p.b, lead < 0) : ''}
+          <span class="lm-vs">vs</span>
+          ${p.b ? side(p.b, lead < 0) : '<span class="lm-n"></span><b></b><span class="lm-p"></span>'}
         </div>`;
       }).join('')}
-      <div class="tb-meta live-asof">week ${sl.week} · live totals and projected finals · tap for the full card</div>
+      <div class="live-cap">
+        <span class="live-dot ${nLive ? 'on' : ''}"></span>
+        <span>wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row</span>
+        <span class="live-upd">${escHtml(stamp)} · ${LIVE_POLL_MS / 1000}s</span>
+        ${L.err ? `<span class="live-diag">feed error: ${escHtml(L.err)}</span>` : ''}
+      </div>
     </div>`;
   }
-
-  const stamp = L.lastAt ? new Date(L.lastAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'}) : '';
-  const head = `<div class="live-head">
-      <span class="live-dot ${nLive ? 'on' : ''}"></span>
-      <b>${nLive ? nLive + ' game' + (nLive === 1 ? '' : 's') + ' in progress' : 'No games in progress'}</b>
-      <span class="tb-meta">updated ${escHtml(stamp)} · every ${LIVE_POLL_MS / 1000}s</span>
-      ${L.err ? `<span class="tb-meta live-diag">feed error: ${escHtml(L.err)}</span>` : ''}
-    </div>`;
 
   const ago = ts => {
     const n = Math.max(0, Math.round((Date.now() - ts) / 1000));
@@ -6413,33 +6437,38 @@ function livePaint() {
         const slot = !p.owner ? '' : (isStarter(p)
           ? '<span class="live-slot start">START</span>'
           : '<span class="live-slot bench">BENCH</span>');
+        const tt = liveTodayTotal(p.pid);
+        /* Two tight lines per player rather than one wrapping block: who and what it was
+           worth on top, the stat line and day total beneath. Same information, half the
+           height, which is what lets four matchups and five plays share one screen. */
         return `<div class="live-pl">
-          ${ptsTag(p.pts)}
-          <span class="live-plname">${pLink(p.pid)}</span>${slot}
-          <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}${
-            (function(){ const tt = liveTodayTotal(p.pid);
-              return tt == null ? '' : ' · <b class="live-day">' + tt.toFixed(1) + '</b> today'; })()}</span>
-          <span class="live-own ${cls}">${escHtml(own)}</span>
+          <div class="live-pl-top">
+            ${ptsTag(p.pts)}
+            <span class="live-plname">${pLink(p.pid)}</span>${slot}
+            <span class="live-own ${cls}">${escHtml(own)}</span>
+          </div>
+          <div class="live-pl-sub tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${
+            p.line ? ' · ' + escHtml(p.line) : ''}${
+            tt == null ? '' : ' · <b class="live-day">' + tt.toFixed(1) + '</b> today'}</div>
         </div>`;
       }).join('');
       return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''}" data-id="${escHtml(e.id)}">
         <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span></div>
         <div class="live-main">
-          <div class="live-text">${escHtml(e.desc)}</div>
-          <div class="live-meta"><span class="tb-meta">${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''} · ${escHtml(ago(e.ts))}</span></div>
+          <div class="live-text">${escHtml(e.desc)}<span class="live-where">${escHtml(e.team)}${
+            e.opp ? ' vs ' + escHtml(e.opp) : ''} · ${escHtml(ago(e.ts))}</span></div>
           ${rows}
         </div>
       </div>`;
     }).join('') + `</div>`;
   }
 
-  const html = head + scoreLine +
-    `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}</div>` +
-    `<div class="live-toggle">
-       <button class="seg-btn ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()">
-         ${L.startersOnly ? '✓ ' : ''}Starters only</button>
-       ${benchHidden ? `<span class="tb-meta">${benchHidden} play${benchHidden === 1 ? '' : 's'} with no starter hidden</span>` : ''}
-     </div>` +
+  // One row of controls, not two — the second row cost a play's worth of screen.
+  const html = scoreLine +
+    `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
+       class="seg-btn live-starters ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()"
+       title="${L.startersOnly ? 'Showing starters only' : 'Show starters only'}">${L.startersOnly ? '✓ ' : ''}Starters${
+       benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button></div>` +
     body +
     `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
 
