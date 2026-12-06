@@ -942,6 +942,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 
 .tb-side h3 { font-family:'Bebas Neue', sans-serif; letter-spacing:1.5px; color:var(--accent); font-size:1.25rem; margin-bottom:8px; }
 .tb-row { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:7px 9px; background:rgba(255,255,255,.03); border:1px solid rgba(30,39,64,.5); border-radius:6px; margin-bottom:6px; }
+/* Secondary captions. Only the in-row variant was ever styled, so every standalone
+   .tb-meta rendered at full body size — these are meant to be quiet supporting text. */
+.tb-meta { font-family:'DM Mono', monospace; font-size:.72rem; color:var(--muted); }
 .tb-row .tb-meta { font-family:'DM Mono', monospace; font-size:.68rem; color:var(--muted); }
 .tb-val { font-family:'DM Mono', monospace; font-size:.76rem; color:var(--accent); white-space:nowrap; }
 .tb-add-btn { background:none; border:1px solid var(--accent); color:var(--accent); border-radius:999px; padding:3px 11px; font-family:'DM Mono', monospace; font-size:.7rem; cursor:pointer; white-space:nowrap; }
@@ -1019,6 +1022,10 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pos-te { background:rgba(232,160,74,.2); color:#e8a04a; }
 .pos-k, .pos-def { background:rgba(120,130,160,.2); color:var(--muted); }
 .pos-pick { background:rgba(180,120,232,.22); color:#b478e8; }
+.tb-tap { display:flex; align-items:center; gap:9px; margin:10px 0 2px; flex-wrap:wrap; }
+.tb-tap-seg { display:inline-flex; gap:3px; padding:3px; background:rgba(0,0,0,.3);
+  border:1px solid var(--border); border-radius:10px; }
+.tb-tap-seg .seg-btn { flex:0 0 auto; padding:7px 12px; font-size:.68rem; }
 .pl-hit { cursor:pointer; }
 /* ---------- player game log ---------- */
 .gl-sum { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline; margin-bottom:10px;
@@ -1394,6 +1401,8 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
+    // Trade builder: does tapping a player add it to the deal, or open its card?
+    tbTap:(function(){ try { return localStorage.getItem('ff.tbTap') === 'view' ? 'view' : 'add'; } catch(e) { return 'add'; } })(),
     playerStats:{},
     playerCardPid:null,
     playerCardSeason:null,
@@ -3780,6 +3789,12 @@ function tbRemoveTeam(rid) {
   tbRender();
 }
 
+function tbSetTap(mode) {
+  state.tbTap = mode === 'view' ? 'view' : 'add';
+  try { localStorage.setItem('ff.tbTap', state.tbTap); } catch(e) {}
+  tbRender();
+}
+
 function tbSetSearch(v) { state.tb.search = v; tbRender(); }
 
 function tbHasPlayer(pid) {
@@ -4065,7 +4080,16 @@ function tradeBuilderHtml() {
 
   // Selector: search + one column per team
   html += `<div class="detail-title">Select players &amp; picks${multi ? " — you'll choose who receives each" : ''}</div>`;
-  html += `<input class="settings-input" id="tbSearchInput" placeholder="Search any player to add…" value="${escHtml(tb.search || '')}" oninput="tbSetSearch(this.value)">`;
+  html += `<input class="settings-input" id="tbSearchInput" placeholder="Search any player…" value="${escHtml(tb.search || '')}" oninput="tbSetSearch(this.value)">`;
+  const viewing = state.tbTap === 'view';
+  html += `<div class="tb-tap">
+      <span class="tb-meta">Tap a player to</span>
+      <span class="tb-tap-seg">
+        <button class="seg-btn ${viewing ? '' : 'active'}" onclick="tbSetTap('add')">Add</button>
+        <button class="seg-btn ${viewing ? 'active' : ''}" onclick="tbSetTap('view')">Open card</button>
+      </span>
+      ${viewing ? '<span class="tb-meta">Picks still add.</span>' : ''}
+    </div>`;
 
   const q = (tb.search || '').trim().toLowerCase();
   if (q.length >= 2) {
@@ -4077,7 +4101,7 @@ function tradeBuilderHtml() {
       `</div>`;
   }
 
-  html += `<div class="tb-meta" style="margin-top:8px">All trading teams are shown together. Scroll down within each roster to browse players and picks.</div>`;
+  html += `<div class="tb-meta" style="margin-top:8px">Each roster scrolls on its own.</div>`;
   html += `<div class="tb-cols">`;
   parts.forEach(t => {
     const roster = state.rosters.find(r => String(r.roster_id) === String(t));
@@ -4113,7 +4137,11 @@ function tbCardHtml(pid, from, M, added, isSearch) {
   const team = p.team || 'FA';
   const owner = isSearch ? ownerOfPlayer(pid) : from;
   const sub = isSearch ? (owner ? teamName(owner) : 'Free agent') : (p.age ? 'Age ' + p.age : '');
-  const click = `onclick="tbPickPlayer('${pid}','${owner}')"`;
+  // In "open card" mode every player — including ones already in the deal — opens their
+  // card instead of being added, so you can check a game log mid-build.
+  const click = state.tbTap === 'view'
+    ? `onclick="openPlayerCard('${pid}')"`
+    : `onclick="tbPickPlayer('${pid}','${owner}')"`;
   return `<div class="tb-pcard ${added ? 'added' : ''}" ${click}>
     <div class="tb-pcard-top"><span class="pos-badge pos-${pos.toLowerCase()}">${pos}</span><span class="tb-meta"> ${team}</span><span class="tb-val" style="margin-left:auto">${Math.round(M.dynValue(pid)).toLocaleString()}</span></div>
     <div class="tb-pcard-name">${playerDisplayName(pid)}${playerInjuryTag(pid)}${added ? ' <span class="tb-meta">✓ added</span>' : ''}</div>
