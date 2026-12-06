@@ -1039,6 +1039,20 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 @keyframes livePulse { 70% { box-shadow:0 0 0 7px rgba(232,74,106,0); } 100% { box-shadow:0 0 0 0 rgba(232,74,106,0); } }
 .live-score { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:12px 14px; margin-bottom:10px;
   background:var(--card); border:1px solid var(--border); border-radius:12px; }
+.live-board { margin-bottom:10px; background:var(--card); border:1px solid var(--border); border-radius:12px;
+  overflow:hidden; }
+.live-mu { padding:9px 13px; cursor:pointer; border-top:1px solid var(--border); }
+.live-mu:first-child { border-top:0; }
+.live-mu.mine { background:rgba(74,163,232,.07); box-shadow:inset 3px 0 0 var(--accent); }
+.live-mu:active { background:rgba(255,255,255,.05); }
+.live-mu-side { display:flex; align-items:baseline; gap:8px; padding:2px 0; }
+.live-mu-name { flex:1; min-width:0; font-size:.86rem; color:var(--muted);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.live-mu-side b { flex:none; font-family:'Bebas Neue',sans-serif; font-size:1.3rem; letter-spacing:1px;
+  color:var(--text); min-width:56px; text-align:right; }
+.live-mu-side.up .live-mu-name { color:var(--text); }
+.live-mu-side.up b { color:var(--green); }
+.live-mu-side .live-proj { flex:none; min-width:62px; text-align:right; }
 .live-side { font-size:.95rem; color:var(--muted); }
 .live-side b { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; letter-spacing:1px; color:var(--text); }
 .live-side.up b { color:var(--green); }
@@ -1066,7 +1080,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-pts.zero { color:var(--muted); }
 .live-day { color:var(--text); font-family:'DM Mono',monospace; }
 .live-proj { display:block; font-family:'DM Mono',monospace; font-size:.66rem; color:var(--muted); }
-.live-pick { margin-bottom:8px; }
 /* ---------- matchup detail ---------- */
 .mc-head { display:flex; align-items:flex-start; gap:10px; margin-bottom:6px; }
 .mc-team { flex:1 1 0; min-width:0; }
@@ -6224,9 +6237,6 @@ async function liveTick() {
 
 function liveSetFilter(f) { state.live.filter = f; state.live.sig = ''; livePaint(); }
 
-// Which matchup the score line and the Matchup filter follow. Defaults to yours.
-function liveSetView(rid) { state.live.view = String(rid || ''); state.live.sig = ''; livePaint(); }
-
 // Official total, plus any of this player's plays Sleeper hasn't folded in yet.
 function liveTodayTotal(pid) {
   const L = state.live;
@@ -6261,15 +6271,37 @@ function renderLive() {
   }, LIVE_POLL_MS);
 }
 
-// The pair currently on screen — yours unless another matchup has been chosen.
+// Your own matchup — what the "Matchup" filter follows.
 function liveViewPair() {
-  const L = state.live, sl = L.sl;
-  if (!sl || !sl.all) return { a: sl && sl.me, b: sl && sl.opp };
-  const want = L.view || (sl.me && String(sl.me.roster_id)) || '';
-  const a = sl.all.find(x => String(x.roster_id) === String(want)) || sl.me;
+  const sl = state.live.sl;
+  if (!sl) return { a: null, b: null };
+  if (!sl.all) return { a: sl.me, b: sl.opp };
+  const a = sl.me;
   if (!a) return { a: null, b: null };
   const b = sl.all.find(x => x.matchup_id === a.matchup_id && String(x.roster_id) !== String(a.roster_id));
   return { a: a, b: b || null };
+}
+
+/* Every matchup in the league, yours first. Each side carries its live total and its
+   live projected final, so the whole week is readable without picking one at a time. */
+function liveAllPairs() {
+  const sl = state.live.sl;
+  if (!sl || !sl.all) { const p = liveViewPair(); return p.a ? [p] : []; }
+  const seen = {}, out = [];
+  sl.all.forEach(r => {
+    if (seen[r.matchup_id]) return;
+    seen[r.matchup_id] = 1;
+    const o = sl.all.find(x => x.matchup_id === r.matchup_id && String(x.roster_id) !== String(r.roster_id));
+    out.push({ a: r, b: o || null });
+  });
+  const mine = sl.me && String(sl.me.roster_id);
+  // Yours first, and shown from your own side of it.
+  out.forEach(p => {
+    if (p.b && mine && String(p.b.roster_id) === mine) { const t = p.a; p.a = p.b; p.b = t; }
+  });
+  out.sort((x, y) => (mine && String(x.a.roster_id) === mine ? -1 : 0) -
+                     (mine && String(y.a.roster_id) === mine ? -1 : 0));
+  return out;
 }
 
 function liveMatchupRosters() {
@@ -6322,40 +6354,30 @@ function livePaint() {
   const nLive = Object.keys(liveGames).length;
 
   const sl = L.sl;
-  const pair = liveViewPair();
+  const pairs = liveAllPairs();
   let scoreLine = '';
-  if (sl && pair.a) {
+  if (sl && pairs.length) {
+    const mineRid = sl.me && String(sl.me.roster_id);
     const side = (r, win) => {
-      const pts = (r.points || 0).toFixed(1);
       const pj = projFinalForRoster(r);
-      return `<span class="live-side ${win ? 'up' : ''}">${escHtml(teamName(r.roster_id))} <b>${pts}</b>${
-        pj ? `<span class="live-proj">proj ${pj.toFixed(1)}</span>` : ''}</span>`;
+      return `<div class="live-mu-side ${win ? 'up' : ''}">
+        <span class="live-mu-name">${escHtml(teamName(r.roster_id))}</span>
+        <b>${(r.points || 0).toFixed(1)}</b>
+        <span class="live-proj">${pj ? 'proj ' + pj.toFixed(1) : ''}</span>
+      </div>`;
     };
-    const lead = pair.b ? (pair.a.points || 0) - (pair.b.points || 0) : 0;
-    scoreLine = `<div class="live-score" onclick="openMatchup('${pair.a.roster_id}')" style="cursor:pointer">
-      ${side(pair.a, lead >= 0)}
-      ${pair.b ? `<span class="live-vs">vs</span>${side(pair.b, lead < 0)}` : ''}
-      <span class="tb-meta live-asof">week ${sl.week} · live totals and projections from Sleeper</span>
+    scoreLine = `<div class="live-board">
+      ${pairs.map(p => {
+        const lead = p.b ? (p.a.points || 0) - (p.b.points || 0) : 0;
+        const isMine = mineRid && (String(p.a.roster_id) === mineRid ||
+                                   (p.b && String(p.b.roster_id) === mineRid));
+        return `<div class="live-mu ${isMine ? 'mine' : ''}" onclick="openMatchup('${p.a.roster_id}')">
+          ${side(p.a, lead >= 0)}
+          ${p.b ? side(p.b, lead < 0) : ''}
+        </div>`;
+      }).join('')}
+      <div class="tb-meta live-asof">week ${sl.week} · live totals and projected finals · tap for the full card</div>
     </div>`;
-
-    // Pick any matchup in the league, not just your own.
-    const seen = {}, opts = [];
-    (sl.all || []).forEach(r => {
-      if (seen[r.matchup_id]) return;
-      seen[r.matchup_id] = 1;
-      const o = (sl.all || []).find(x => x.matchup_id === r.matchup_id && String(x.roster_id) !== String(r.roster_id));
-      opts.push({ rid: String(r.roster_id),
-        label: teamName(r.roster_id) + (o ? ' vs ' + teamName(o.roster_id) : '') });
-    });
-    const curRid = String(pair.a.roster_id);
-    const selected = opts.find(o => o.rid === curRid) ||
-      opts.find(o => (sl.all || []).some(x => x.matchup_id === pair.a.matchup_id && String(x.roster_id) === o.rid));
-    scoreLine = `<div class="year-selector live-pick">
-        <span class="section-label" style="margin:0;">Matchup</span>
-        <select class="year-select" aria-label="Which matchup to show" onchange="liveSetView(this.value)">
-          ${opts.map(o => `<option value="${o.rid}" ${selected && o.rid === selected.rid ? 'selected' : ''}>${escHtml(o.label)}</option>`).join('')}
-        </select>
-      </div>` + scoreLine;
   }
 
   const stamp = L.lastAt ? new Date(L.lastAt).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'}) : '';
@@ -6425,8 +6447,10 @@ function livePaint() {
      whole list is rebuilt, and new plays arrive at the top, so everything below shifts
      down. Two guards. Skip the repaint entirely when nothing has actually changed, and
      when it has, pin the row you were looking at to the same place on screen. */
-  const sig = [L.filter, L.startersOnly, L.view, shown.length, (shown[0] || {}).id,
-               sl && sl.me && sl.me.points, sl && sl.opp && sl.opp.points, L.err].join('|');
+  /* scoreLine is already built, and it carries every total and projected final on screen,
+     so hashing it catches a projection that moved without the score changing. */
+  const sig = [L.filter, L.startersOnly, shown.length, (shown[0] || {}).id,
+               scoreLine.length, scoreLine, L.err].join('|');
   if (sig === L.sig && el.childElementCount) return;
   L.sig = sig;
 
