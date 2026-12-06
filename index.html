@@ -1064,6 +1064,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-plname { font-size:.86rem; font-weight:600; }
 .live-pl .live-own { margin-left:auto; }
 .live-pts.zero { color:var(--muted); }
+.live-day { color:var(--text); font-family:'DM Mono',monospace; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
   padding:1px 5px; border:1px solid transparent; }
 .live-slot.start { color:var(--green); border-color:rgba(74,232,160,.45); background:rgba(74,232,160,.1); }
@@ -1455,7 +1456,7 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
-    live:{ plays:{}, sl:null, starters:null, filter:'all', err:null, slErr:null,
+    live:{ plays:{}, sl:null, starters:null, today:null, sig:'', filter:'all', err:null, slErr:null,
            timer:null, lastAt:0, loading:false,
            startersOnly:(function(){ try { return localStorage.getItem('ff.liveStarters') === '1'; } catch(e) { return false; } })() },
     // Trade builder: does tapping a player add it to the deal, or open its card?
@@ -5810,7 +5811,8 @@ function liveIngestPlays(raw) {
     (p.play_stats || []).forEach(ps => {
       const pid = String(ps.player_id || '');
       const pl = state.players[pid];
-      if (!pl || ['QB','RB','WR','TE','K'].indexOf(pl.position) === -1) return;  // skips team D rows
+      // Skips team-defence rows, and kickers — this league has no K slot.
+      if (!pl || ['QB','RB','WR','TE'].indexOf(pl.position) === -1) return;
       const pts = livePlayPoints(ps.stats);
       const line = liveStatLine(ps.stats);
       if (!pts && !line) return;
@@ -5857,6 +5859,11 @@ async function liveLoadSleeper() {
     if (pid && pid !== '0') starters[String(pid)] = String(r.roster_id);
   }));
   L.starters = starters;
+
+  // Each player's running total for the week, so a play can be read against their day.
+  const today = {};
+  m.forEach(r => Object.keys(r.players_points || {}).forEach(pid => { today[pid] = r.players_points[pid]; }));
+  L.today = today;
 }
 
 async function liveTick() {
@@ -5933,11 +5940,12 @@ function livePaint() {
     matchup: all.filter(e => owners(e).some(o => mset[o])).length
   };
 
-  // "Starters only" hides benched players' lines, and any play left with nobody to show.
-  const visible = e => L.startersOnly ? e.players.filter(isStarter) : e.players;
-  const shown = all.filter(e => keep(e) && (!L.startersOnly || visible(e).length)).slice(0, 120);
+  // "Starters only" drops plays no starter was involved in. A play that is kept is shown
+  // whole — if your started QB threw to someone's benched WR, both lines stay.
+  const hasStarter = e => e.players.some(isStarter);
+  const shown = all.filter(e => keep(e) && (!L.startersOnly || hasStarter(e))).slice(0, 120);
   const benchHidden = L.startersOnly
-    ? all.filter(keep).length - all.filter(e => keep(e) && visible(e).length).length : 0;
+    ? all.filter(keep).length - all.filter(e => keep(e) && hasStarter(e)).length : 0;
   const tab = (id, label) => `<button class="seg-btn ${L.filter === id ? 'active' : ''}"
       onclick="liveSetFilter('${id}')">${label} <span class="tb-meta">${counts[id]}</span></button>`;
 
@@ -5983,9 +5991,8 @@ function livePaint() {
     body = `<div class="empty">No plays match this filter yet.</div>`;
   } else {
     body = `<div class="list-stack">` + shown.map(e => {
-      const vis = visible(e);
-      const hot = vis.some(p => String(p.owner) === mine);
-      const rows = vis.map(p => {
+      const hot = e.players.some(p => String(p.owner) === mine);
+      const rows = e.players.map(p => {
         const pl = state.players[p.pid] || {};
         const own = p.owner ? teamName(p.owner) : 'free agent';
         const cls = String(p.owner) === mine ? 'me' : (p.owner && mset[String(p.owner)] ? 'opp' : '');
@@ -5995,11 +6002,12 @@ function livePaint() {
         return `<div class="live-pl">
           ${ptsTag(p.pts)}
           <span class="live-plname">${pLink(p.pid)}</span>${slot}
-          <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}</span>
+          <span class="tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${p.line ? ' · ' + escHtml(p.line) : ''}${
+            (L.today && L.today[p.pid] != null) ? ' · <b class="live-day">' + L.today[p.pid].toFixed(1) + '</b> today' : ''}</span>
           <span class="live-own ${cls}">${escHtml(own)}</span>
         </div>`;
       }).join('');
-      return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''}">
+      return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''}" data-id="${escHtml(e.id)}">
         <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span></div>
         <div class="live-main">
           <div class="live-text">${escHtml(e.desc)}</div>
@@ -6010,15 +6018,44 @@ function livePaint() {
     }).join('') + `</div>`;
   }
 
-  el.innerHTML = head + scoreLine +
+  const html = head + scoreLine +
     `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}</div>` +
     `<div class="live-toggle">
        <button class="seg-btn ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()">
          ${L.startersOnly ? '✓ ' : ''}Starters only</button>
-       ${benchHidden ? `<span class="tb-meta">${benchHidden} bench-only play${benchHidden === 1 ? '' : 's'} hidden</span>` : ''}
+       ${benchHidden ? `<span class="tb-meta">${benchHidden} play${benchHidden === 1 ? '' : 's'} with no starter hidden</span>` : ''}
      </div>` +
     body +
     `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
+
+  /* Repainting on every poll is what made the list lurch while you were reading it: the
+     whole list is rebuilt, and new plays arrive at the top, so everything below shifts
+     down. Two guards. Skip the repaint entirely when nothing has actually changed, and
+     when it has, pin the row you were looking at to the same place on screen. */
+  const sig = [L.filter, L.startersOnly, shown.length, (shown[0] || {}).id,
+               sl && sl.me && sl.me.points, sl && sl.opp && sl.opp.points, L.err].join('|');
+  if (sig === L.sig && el.childElementCount) return;
+  L.sig = sig;
+
+  let anchorId = null, anchorTop = 0;
+  if (window.scrollY > 8) {
+    const rows = el.querySelectorAll('.live-row[data-id]');
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (r.bottom > 0) { anchorId = rows[i].getAttribute('data-id'); anchorTop = r.top; break; }
+    }
+  }
+
+  el.innerHTML = html;
+
+  if (anchorId) {
+    const sel = '.live-row[data-id="' + anchorId.replace(/["\\]/g, '\\$&') + '"]';
+    const nr = el.querySelector(sel);
+    if (nr) {
+      const delta = nr.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+    }
+  }
 }
 
 function renderPlayers() {
