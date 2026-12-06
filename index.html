@@ -1020,6 +1020,22 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pos-k, .pos-def { background:rgba(120,130,160,.2); color:var(--muted); }
 .pos-pick { background:rgba(180,120,232,.22); color:#b478e8; }
 .pl-hit { cursor:pointer; }
+/* ---------- player game log ---------- */
+.gl-sum { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline; margin-bottom:10px;
+  font-size:.82rem; color:var(--muted); }
+.gl-sum b { color:var(--text); font-family:'DM Mono',monospace; }
+.gl-wrap { -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+.gl-table { font-size:.8rem; }
+.gl-table th, .gl-table td { text-align:center; white-space:nowrap; padding:7px 9px; }
+.gl-table th:first-child, .gl-table td:first-child { text-align:left; }
+.gl-opp { font-family:'DM Mono',monospace; color:var(--muted); }
+.gl-pts { font-family:'DM Mono',monospace; font-weight:600; color:var(--text);
+  background:rgba(255,255,255,.05); }
+/* Week quality by positional rank, the way Sleeper shades its log. */
+.gl-good { background:rgba(74,232,160,.16); color:var(--green); }
+.gl-ok   { background:rgba(232,200,74,.14); color:var(--accent); }
+.gl-bad  { background:rgba(232,74,106,.14); color:var(--danger); }
+.gl-off td { color:var(--muted); font-style:italic; background:rgba(255,255,255,.02); }
 .pl-hit:active { opacity:.7; }
 
 /* trade history — grade-coded trade card (scoped so bracket/transaction .tx-card are untouched) */
@@ -1378,6 +1394,9 @@ function freshState() {
     draftMode:'board',
     draftHistYear:null,
     playerSearch:'',
+    playerStats:{},
+    playerCardPid:null,
+    playerCardSeason:null,
     activeTab:(function(){ try { return localStorage.getItem('ff.tab') || 'draft'; } catch(e) { return 'draft'; } })(),
     // Which sibling view is selected inside each primary destination; remembered per tab so
     // coming back to a section lands you where you left it.
@@ -4790,6 +4809,157 @@ function playerHistory(pid) {
   return events;
 }
 
+/* ---------- weekly game log ----------
+   Sleeper publishes per-player weekly stats (points, positional rank, snaps and the full
+   stat line) at /stats/nfl/player/<id>. One request covers a whole season for one player,
+   so it's cheap enough to pull lazily when a player card is opened. */
+const STATS_API = 'https://api.sleeper.app';
+
+async function loadPlayerWeeks(pid, season) {
+  const key = pid + '|' + season;
+  if (state.playerStats[key]) return state.playerStats[key];
+  let d = null;
+  try {
+    d = await fetchJSON(STATS_API + '/stats/nfl/player/' + encodeURIComponent(pid) +
+      '?season_type=regular&season=' + encodeURIComponent(season) + '&grouping=week');
+  } catch (e) { d = null; }
+  state.playerStats[key] = d || {};
+  return state.playerStats[key];
+}
+
+// Which points/rank fields to read, matching this league's reception scoring.
+function scoringKeys() {
+  const sc = state.league && state.league.scoring_settings;
+  const rec = sc && sc.rec != null ? sc.rec : 1;
+  if (rec === 0) return { pts:'pts_std', rank:'pos_rank_std' };
+  if (rec === 0.5) return { pts:'pts_half_ppr', rank:'pos_rank_half_ppr' };
+  return { pts:'pts_ppr', rank:'pos_rank_ppr' };
+}
+
+// Stat columns worth showing per position — the same ones Sleeper's game log leads with.
+const GL_COLS = {
+  QB: [['ATT','pass_att'],['CMP','pass_cmp'],['YD','pass_yd'],['TD','pass_td'],['INT','pass_int'],
+       ['CAR','rush_att'],['RUYD','rush_yd'],['RUTD','rush_td']],
+  RB: [['CAR','rush_att'],['YD','rush_yd'],['TD','rush_td'],
+       ['TGT','rec_tgt'],['REC','rec'],['REYD','rec_yd'],['RETD','rec_td']],
+  WR: [['TGT','rec_tgt'],['REC','rec'],['YD','rec_yd'],['TD','rec_td'],
+       ['CAR','rush_att'],['RUYD','rush_yd']],
+  TE: [['TGT','rec_tgt'],['REC','rec'],['YD','rec_yd'],['TD','rec_td']]
+};
+// Shading matches Sleeper's game log, which is not league-aware: positional rank is tiered
+// in 12s (RK1-12 green, 13-24 yellow, 25+ red) and each stat column has its own fixed
+// cutoffs. [green at or above, yellow at or above]; `inv` means fewer is better.
+const GL_RANK_TIERS = [12, 24];
+const GL_SHADE = {
+  pass_att:[35,20],  pass_cmp:[22,15],  pass_yd:[270,200], pass_td:[2,1], pass_int:[0,1,true],
+  rush_att:[10,5],   rush_yd:[50,20],   rush_td:[2,1],
+  rec_tgt:[8,5],     rec:[6,3],         rec_yd:[80,40],    rec_td:[2,1]
+};
+function glShade(field, v) {
+  const t = GL_SHADE[field];
+  if (!t) return '';
+  v = Number(v) || 0;
+  if (t[2]) return v <= t[0] ? 'gl-good' : (v <= t[1] ? 'gl-ok' : 'gl-bad');
+  return v >= t[0] ? 'gl-good' : (v >= t[1] ? 'gl-ok' : 'gl-bad');
+}
+
+function gameLogSeasons() {
+  const now = Number(currentSeasonYear()) || new Date().getFullYear();
+  const out = [];
+  for (let y = now; y >= now - 3 && y >= 2021; y--) out.push(y);
+  return out;
+}
+
+function setGameLogSeason(pid, year) {
+  state.playerCardSeason = Number(year);
+  fillGameLog(String(pid));
+}
+
+async function fillGameLog(pid) {
+  pid = String(pid);
+  const season = state.playerCardSeason || gameLogSeasons()[0];
+  const area = document.getElementById('glArea');
+  if (area) area.innerHTML = '<div class="status"><div class="spinner"></div><p>Loading game log…</p></div>';
+
+  const data = await loadPlayerWeeks(pid, season);
+
+  // The card may have been closed or swapped to another player while this was in flight.
+  if (state.playerCardPid !== pid) return;
+  const el = document.getElementById('glArea');
+  if (el) el.innerHTML = gameLogHtml(pid, season, data);
+}
+
+function gameLogHtml(pid, season, data) {
+  const p = state.players[String(pid)] || {};
+  const pos = p.position || '';
+  const cols = GL_COLS[pos] || [];
+  const K = scoringKeys();
+
+  const picker = `<div class="year-selector" style="margin:0 0 10px;">
+      <span class="section-label" style="margin:0;">Season</span>
+      <select class="year-select" aria-label="Game log season"
+              onchange="setGameLogSeason('${pid}', this.value)">
+        ${gameLogSeasons().map(y => `<option value="${y}" ${Number(y) === Number(season) ? 'selected' : ''}>${y}</option>`).join('')}
+      </select>
+    </div>`;
+
+  const weeks = Object.keys(data || {}).map(Number).filter(n => n >= 1 && n <= 18).sort((a, b) => a - b);
+  if (!weeks.length) {
+    return picker + `<div class="empty">No ${season} game log for this player.</div>`;
+  }
+
+  const played = [];
+  let rows = '';
+  weeks.forEach(wk => {
+    const w = data[String(wk)];
+    const st = (w && w.stats) || {};
+    const didPlay = w && st.gp;
+
+    if (!didPlay) {
+      rows += `<tr class="gl-off"><td class="pick-num">${wk}</td><td colspan="${4 + cols.length}">${w ? 'Did not play' : 'Bye'}</td></tr>`;
+      return;
+    }
+
+    const pts = Number(st[K.pts] || 0);
+    const rk = st[K.rank] ? Math.round(st[K.rank]) : null;
+    played.push(pts);
+
+    const rkCls = rk == null ? ''
+      : (rk <= GL_RANK_TIERS[0] ? 'gl-good' : (rk <= GL_RANK_TIERS[1] ? 'gl-ok' : 'gl-bad'));
+
+    const snapPct = st.off_snp && st.tm_off_snp ? Math.round((st.off_snp / st.tm_off_snp) * 100) : null;
+    const snapCls = snapPct == null ? '' : (snapPct >= 80 ? 'gl-good' : (snapPct >= 50 ? 'gl-ok' : 'gl-bad'));
+    const opp = w.opponent ? (w.is_away_team ? '@' : '') + w.opponent : '—';
+
+    rows += `<tr>
+      <td class="pick-num">${wk}</td>
+      <td class="gl-opp">${escHtml(opp)}</td>
+      <td class="gl-pts">${pts.toFixed(2)}</td>
+      <td class="${rkCls}">${rk == null ? '—' : rk}</td>
+      <td class="${snapCls}">${snapPct == null ? '—' : snapPct + '%'}</td>
+      ${cols.map(c => {
+        const v = st[c[1]] ? (Math.round(st[c[1]] * 10) / 10) : 0;
+        return `<td class="${glShade(c[1], v)}">${v}</td>`;
+      }).join('')}
+    </tr>`;
+  });
+
+  const total = played.reduce((a, b) => a + b, 0);
+  const best = played.length ? Math.max.apply(null, played) : 0;
+  const summary = `<div class="gl-sum">
+      <span><b>${played.length}</b> games</span>
+      <span><b>${total.toFixed(1)}</b> pts</span>
+      <span><b>${played.length ? (total / played.length).toFixed(1) : '0.0'}</b> avg</span>
+      <span><b>${best.toFixed(1)}</b> best</span>
+      <span class="tb-meta">${scoringLabel() || 'PPR'} scoring</span>
+    </div>`;
+
+  return picker + summary + `<div class="draft-board gl-wrap"><table class="board-table gl-table">
+      <thead><tr><th>WK</th><th>OPP</th><th>FPTS</th><th>RK</th><th>SNP</th>
+        ${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+}
+
 async function openPlayerCard(pid) {
   pid = String(pid);
   const root = document.getElementById('modalRoot');
@@ -4805,14 +4975,21 @@ async function openPlayerCard(pid) {
   `;
   document.body.classList.add('modal-open');
 
+  state.playerCardPid = pid;
+  state.playerCardSeason = state.playerCardSeason || gameLogSeasons()[0];
+
   try {
     await loadValues();
     await loadTradeHistory();
     await ensureFrozenGrades();
   } catch(e) {}
 
+  if (state.playerCardPid !== pid) return;
   const holder = document.getElementById('playerCardBody');
-  if (holder) holder.innerHTML = playerCardHtml(pid);
+  if (holder) {
+    holder.innerHTML = playerCardHtml(pid);
+    fillGameLog(pid);   // loads in the background so the card shows immediately
+  }
 }
 
 function playerCardHtml(pid) {
@@ -4848,6 +5025,8 @@ function playerCardHtml(pid) {
       </summary>
       ${breakdown}
     </details>
+    <div class="detail-title">Game Log</div>
+    <div id="glArea"><div class="status"><div class="spinner"></div><p>Loading game log…</p></div></div>
     <div class="detail-title">Fantasy Team History</div>
   `;
 
