@@ -4267,9 +4267,16 @@ function renderCoachTab(rosterId, mode) {
    (The league's other 2024 draft is an empty 25-round shell — the real startup was on ESPN.) */
 const EXCLUDED_DRAFT_IDS = { '1167283393265156096': 1 };
 const EXCLUDED_TX_IDS = {
+  // the eight commissioner drops that undid the 2024 test draft, all on 2024-11-27
   '1167309458452860928': 1, '1167309486198071296': 1, '1167309656876863488': 1,
   '1167309692817895424': 1, '1167312484076814336': 1, '1167312539517296640': 1,
-  '1167312593162436608': 1, '1167312766462648320': 1
+  '1167312593162436608': 1, '1167312766462648320': 1,
+  // 2026-09-10 mock trade (Drake Maye for a 2029 6th) — never a real offer, so it should
+  // not be graded or counted in trade history — together with the commissioner move an hour
+  // later that put Maye back. That reversal only exists to undo the mock, and on its own it
+  // would read as an unexplained commissioner swap. Net effect of dropping both: Maye simply
+  // never left the roster he was already on.
+  '1403634267241664512': 1, '1403733658799484928': 1
 };
 
 async function loadTradeHistory() {
