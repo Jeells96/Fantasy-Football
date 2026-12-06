@@ -1044,6 +1044,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-side.up b { color:var(--green); }
 .live-vs { font-family:'DM Mono',monospace; font-size:.7rem; color:var(--muted); }
 .live-asof { flex-basis:100%; }
+.live-diag { flex-basis:100%; }
 .live-filters { margin-top:0; margin-bottom:10px; }
 .live-row { display:flex; gap:11px; padding:10px 12px; background:var(--card);
   border:1px solid var(--border); border-radius:10px; }
@@ -1437,7 +1438,8 @@ function freshState() {
     draftHistYear:null,
     playerSearch:'',
     live:{ games:[], plays:{}, pts:{}, slSnap:null, scores:{}, sl:null, filter:'all',
-           err:null, timer:null, lastAt:0, loading:false, backfilled:{} },
+           err:null, slErr:null, slWeek:null, timer:null, lastAt:0, slAt:0, loading:false,
+           backfilled:{} },
     // Trade builder: does tapping a player add it to the deal, or open its card?
     tbTap:(function(){ try { return localStorage.getItem('ff.tbTap') === 'view' ? 'view' : 'add'; } catch(e) { return 'add'; } })(),
     playerStats:{},
@@ -5729,7 +5731,7 @@ function txCardHtml(t) {
    recalculates totals on a fixed ~60s cycle, so they're polled on separate clocks. */
 const ESPN_API = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const LIVE_POLL_MS = 15000;    // ESPN scoreboard — cheap (~18KB gzipped)
-const LIVE_SL_MS = 60000;      // Sleeper totals — matches its own refresh cycle
+// Sleeper is polled on every tick now (it is tiny, and it publishes in bursts).
 
 function liveStop() {
   if (state.live && state.live.timer) { clearInterval(state.live.timer); state.live.timer = null; }
@@ -5816,6 +5818,10 @@ async function liveLoadGame(ev) {
    play we just arrived at, the points are attached to that play instead of repeating it. */
 async function liveLoadSleeper() {
   const L = state.live;
+  // currentNflWeek() falls back to week 1 until /state/nfl has loaded. Diffing a week-1
+  // snapshot against the real week would read every scored player as a fresh change, so
+  // wait for the real week rather than poison the baseline.
+  if (!state.nflState) return;
   const wk = currentNflWeek();
   const m = await fetchJSON(API + '/league/' + state.leagueId + '/matchups/' + wk).catch(() => null);
   if (!m) return;
@@ -5830,8 +5836,9 @@ async function liveLoadSleeper() {
     owner[pid] = String(r.roster_id);
   }));
 
-  // First poll just establishes a baseline — everything would look "new" otherwise.
-  if (!L.slSnap) { L.slSnap = snap; return; }
+  // First poll just establishes a baseline — everything would look "new" otherwise. The
+  // same applies if the week rolls over mid-session: re-baseline instead of diffing.
+  if (!L.slSnap || L.slWeek !== wk) { L.slSnap = snap; L.slWeek = wk; return; }
 
   const now = Date.now();
   Object.keys(snap).forEach(pid => {
@@ -5881,13 +5888,22 @@ async function liveTick(force) {
     });
     await Promise.all(jobs);
 
-    if (!L.sl || Date.now() - (L.slAt || 0) > LIVE_SL_MS) {
-      await liveLoadSleeper().catch(() => {});
-      L.slAt = Date.now();
-    }
     L.lastAt = Date.now();
   } catch (e) {
     L.err = e.message || String(e);
+  }
+
+  // Sleeper is polled on its own, outside the ESPN try: the points are the half of this
+  // feed that doesn't depend on ESPN, so an ESPN failure must not take them down with it.
+  // It's only ~3KB, so poll it every tick — Sleeper publishes in bursts roughly every
+  // 60-100s and this way a change shows up within a tick of being published rather than
+  // waiting out a separate timer of our own.
+  try {
+    await liveLoadSleeper();
+    L.slAt = Date.now();
+    L.slErr = null;
+  } catch (e) {
+    L.slErr = e.message || String(e);
   }
   // A whole Sunday of minute-by-minute point changes would grow without bound; the feed
   // only ever shows the most recent slice, so drop the oldest beyond a generous cap.
@@ -5930,11 +5946,12 @@ function livePaint() {
   if (!el) return;
   const L = state.live;
 
-  if (L.err) {
-    el.innerHTML = `<div class="error-msg">Couldn't reach the live scoring feed (${escHtml(L.err)}).
-      Scores come from ESPN's public API; if this keeps failing the feed may be blocked on your network.</div>`;
-    return;
-  }
+  // ESPN supplies the play descriptions; Sleeper supplies the points. If ESPN is down we
+  // say so and carry on with the points rather than blanking a feed that still half works.
+  const espnBanner = L.err
+    ? `<div class="error-msg">Play descriptions are unavailable right now (${escHtml(L.err)}).
+       Those come from ESPN; fantasy point updates below still come from Sleeper.</div>`
+    : '';
 
   const inPlay = L.games.filter(g => (((g.status||{}).type||{}).state) === 'in');
   const done = L.games.filter(g => (((g.status||{}).type||{}).state) === 'post');
@@ -5990,6 +6007,11 @@ function livePaint() {
       <span class="live-dot ${inPlay.length ? 'on' : ''}"></span>
       <b>${inPlay.length ? inPlay.length + ' game' + (inPlay.length === 1 ? '' : 's') + ' in progress' : 'No games in progress'}</b>
       <span class="tb-meta">${done.length ? done.length + ' final · ' : ''}updated ${escHtml(stamp)}</span>
+      <span class="tb-meta live-diag">${L.slErr
+        ? 'Sleeper: ' + escHtml(L.slErr)
+        : (L.slSnap ? Object.keys(L.slSnap).length + ' players tracked · ' +
+            Object.keys(L.pts).length + ' point update' + (Object.keys(L.pts).length === 1 ? '' : 's')
+          : 'Sleeper: connecting…')}</span>
     </div>`;
 
   const ago = ts => {
@@ -6040,7 +6062,7 @@ function livePaint() {
     }).join('') + `</div>`;
   }
 
-  el.innerHTML = head + scoreLine +
+  el.innerHTML = espnBanner + head + scoreLine +
     `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}</div>` +
     body +
     `<div class="tb-meta" style="margin-top:12px">Touchdowns and field goals come from ESPN with the game clock, usually within a minute. Every other fantasy point — catches, yardage — comes from Sleeper's own scoring, which refreshes about once a minute, so those entries are grouped per refresh rather than per play.</div>`;
