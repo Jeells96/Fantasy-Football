@@ -43,8 +43,8 @@ body {
   color:var(--text);
   font-family:'DM Sans', sans-serif;
   min-height:100vh;
-  /* Clear the home indicator on iPhone; 0 everywhere else. */
-  padding-bottom:calc(60px + env(safe-area-inset-bottom));
+  /* Clear the fixed bottom tab bar, plus the home indicator on iPhone. */
+  padding-bottom:calc(74px + env(safe-area-inset-bottom));
   line-height:1.5;
   /* No rubber-band revealing the browser background — reads as a native scroll view. */
   overscroll-behavior-y:none;
@@ -65,54 +65,81 @@ body.modal-open { overflow:hidden; }
 
 .header-top {
   display:flex;
-  align-items:baseline;
+  align-items:center;
+  justify-content:space-between;
   gap:12px;
-  margin-bottom:8px;
-  flex-wrap:wrap;
 }
+
+.header-id { min-width:0; }
 
 .header h1 {
   font-family:'Bebas Neue', sans-serif;
-  font-size:2.2rem;
-  letter-spacing:3px;
+  font-size:1.75rem;
+  letter-spacing:2.5px;
   color:var(--accent);
-  line-height:1;
+  line-height:1.05;
 }
 
 .league-name {
+  display:block;
   font-family:'DM Mono', monospace;
-  font-size:.75rem;
+  font-size:.66rem;
   color:var(--muted);
-  letter-spacing:2px;
+  letter-spacing:1.6px;
   text-transform:uppercase;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 
-.tabs {
-  display:flex;
-  gap:8px;
-  margin-top:16px;
-  flex-wrap:wrap;
+.icon-btn {
+  flex:none; width:38px; height:38px; display:flex; align-items:center; justify-content:center;
+  background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:11px;
+  color:var(--muted); cursor:pointer;
 }
+.icon-btn svg { width:19px; height:19px; fill:currentColor; }
+.icon-btn.active, .icon-btn:hover { color:var(--accent); border-color:rgba(232,200,74,.45); }
 
-.tab {
-  background:none;
-  border:1px solid var(--border);
-  color:var(--muted);
-  font-family:'DM Mono', monospace;
-  font-size:.75rem;
-  letter-spacing:1.5px;
-  text-transform:uppercase;
-  padding:10px 20px;
-  border-radius:9999px;
-  cursor:pointer;
+/* ---------- sub-navigation: one segmented control per section ---------- */
+.subnav:empty { display:none; }
+.subnav {
+  display:flex; gap:3px; margin-top:14px; padding:3px;
+  background:rgba(0,0,0,.3); border:1px solid var(--border); border-radius:11px;
+  overflow-x:auto; scrollbar-width:none;
 }
+.subnav::-webkit-scrollbar { display:none; }
+.seg-btn {
+  flex:1 1 0; min-width:max-content; white-space:nowrap;
+  background:none; border:none; border-radius:8px;
+  color:var(--muted); font-family:'DM Mono', monospace; font-size:.72rem;
+  letter-spacing:1px; text-transform:uppercase; padding:9px 13px; cursor:pointer;
+}
+.seg-btn.active { background:var(--accent); color:#000; font-weight:600; }
 
-.tab.active {
-  background:var(--accent);
-  border-color:var(--accent);
-  color:#000;
-  font-weight:600;
+/* ---------- bottom tab bar ---------- */
+.bottom-nav {
+  position:fixed; left:0; right:0; bottom:0; z-index:300;
+  display:flex; align-items:stretch;
+  background:rgba(12,16,24,.93);
+  -webkit-backdrop-filter:saturate(180%) blur(18px); backdrop-filter:saturate(180%) blur(18px);
+  border-top:1px solid var(--border);
+  padding-bottom:env(safe-area-inset-bottom);
 }
+.nav-btn {
+  flex:1 1 0; min-width:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  background:none; border:none; cursor:pointer; color:var(--muted);
+  padding:8px 2px 7px; font-family:'DM Mono', monospace; font-size:.6rem;
+  letter-spacing:.8px; text-transform:uppercase;
+}
+.nav-btn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8;
+  stroke-linecap:round; stroke-linejoin:round; }
+.nav-btn.active { color:var(--accent); }
+.nav-btn .nav-dot {
+  width:4px; height:4px; border-radius:50%; background:transparent; margin-top:1px;
+}
+.nav-btn.active .nav-dot { background:var(--accent); }
+.nav-btn:active { transform:none; opacity:.65; }
 
 .content { padding:24px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left)); }
 
@@ -153,7 +180,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 /* ---------- toasts ---------- */
 #toastHost {
   position:fixed; left:0; right:0; z-index:400;
-  bottom:calc(16px + env(safe-area-inset-bottom));
+  bottom:calc(78px + env(safe-area-inset-bottom));   /* sits above the bottom tab bar */
   display:flex; flex-direction:column; align-items:center; gap:8px;
   pointer-events:none; padding:0 16px;
 }
@@ -1110,17 +1137,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 
 <div class="header">
   <div class="header-top">
-    <h1>Fantasy Football</h1>
-    <span class="league-name" id="leagueName">Loading...</span>
+    <div class="header-id">
+      <h1 id="viewTitle">Draft</h1>
+      <span class="league-name" id="leagueName">Loading...</span>
+    </div>
+    <button class="icon-btn" id="settingsBtn" title="League settings" aria-label="League settings"
+            onclick="showTab('settings')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5Zm7.4-2.6a7.6 7.6 0 0 0 0-1.8l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-1.6-.9l-.3-2.4h-4l-.3 2.4a7.5 7.5 0 0 0-1.6.9l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 1.8l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 1.6.9l.3 2.4h4l.3-2.4a7.5 7.5 0 0 0 1.6-.9l2.3 1 2-3.4Z"/></svg>
+    </button>
   </div>
-
-  <div class="tabs">
-    <button class="tab active" data-tab="draft" onclick="showTab('draft')">Draft</button>
-    <button class="tab" data-tab="activity" onclick="showTab('activity')">Activity</button>
-    <button class="tab" data-tab="coach" onclick="showTab('coach')">Trades</button>
-    <button class="tab" data-tab="news" onclick="showTab('news')">My Team</button>
-    <button class="tab" data-tab="notes" onclick="showTab('notes')">League Notes</button>
-  </div>
+  <div class="subnav" id="subnav"></div>
 </div>
 
 <div class="content" id="mainContent">
@@ -1129,6 +1155,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     <p>Fetching league data...</p>
   </div>
 </div>
+
+<nav class="bottom-nav" id="bottomNav" aria-label="Primary"></nav>
 
 <div id="modalRoot"></div>
 
@@ -1347,7 +1375,14 @@ function freshState() {
     tradeHistFilter:'',
     draftMode:'board',
     draftHistYear:null,
-    activeTab:'draft',
+    activeTab:(function(){ try { return localStorage.getItem('ff.tab') || 'draft'; } catch(e) { return 'draft'; } })(),
+    // Which sibling view is selected inside each primary destination; remembered per tab so
+    // coming back to a section lands you where you left it.
+    navSub:(function(){
+      const d = { draft:'board', trades:'build', teams:'myteam', league:'activity' };
+      try { Object.keys(d).forEach(k => { const v = localStorage.getItem('ff.sub.' + k); if (v) d[k] = v; }); } catch(e) {}
+      return d;
+    })(),
     notesUnlocked:false,
     editingNoteId:null,
     notes:[],
@@ -1507,7 +1542,9 @@ async function init() {
     if (league.total_rosters) headerBits.push(league.total_rosters + ' Teams');
     document.getElementById('leagueName').textContent = headerBits.join(' · ');
 
-    renderTab();
+    // Route through showTab so a stale/renamed tab saved by an older build is validated,
+    // and the bottom bar + segmented control are painted before the view renders.
+    showTab(state.activeTab);
 
   } catch(e) {
     if (s !== state) return;
@@ -1519,22 +1556,120 @@ async function init() {
   }
 }
 
-function showTab(tab) {
+/* ---------- navigation ----------
+   Four primary destinations in a bottom bar (the native-app pattern), each with at most a
+   handful of sibling views behind one segmented control. Everything that used to be a
+   separate top-level tab — and several screens that had no way in at all — now lives under
+   the destination it belongs to. Settings is the gear in the header. */
+const NAV = [
+  { id:'draft',  label:'Draft',  subs:[
+      { id:'board',    label:'Board'    },
+      { id:'history',  label:'History'  } ],
+    icon:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>' },
+  { id:'trades', label:'Trades', subs:[
+      { id:'build',    label:'Builder'  },
+      { id:'history',  label:'History'  } ],
+    icon:'<path d="M7 7h12l-3-3M17 17H5l3 3"/><path d="M19 7l-3 3M5 17l3-3"/>' },
+  { id:'teams',  label:'Teams',  subs:[
+      { id:'myteam',   label:'My Team'  },
+      { id:'analyze',  label:'Analyze'  },
+      { id:'compare',  label:'Compare'  } ],
+    icon:'<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/>' },
+  { id:'league', label:'League', subs:[
+      { id:'activity', label:'Activity' },
+      { id:'matchups', label:'Matchups' },
+      { id:'trending', label:'Trending' },
+      { id:'notes',    label:'Notes'    } ],
+    icon:'<path d="M4 6h16M4 12h16M4 18h10"/>' }
+];
+
+function navEntry(tab) { return NAV.find(n => n.id === tab); }
+
+// True when the given view is the one on screen — used by async loaders to drop results
+// that arrived after the user navigated away.
+function viewActive(tab, sub) {
+  return state.activeTab === tab && (!sub || state.navSub[tab] === sub);
+}
+// The trade/roster renderers are shared by the Trades and Teams tabs, so they key off mode.
+function coachTabActive() {
+  return state.activeTab === 'trades' || state.activeTab === 'teams';
+}
+function coachActive(mode) {
+  return (state.activeTab === 'trades' || state.activeTab === 'teams') && state.coachMode === mode;
+}
+
+function showTab(tab, sub) {
+  const entry = navEntry(tab);
+  if (!entry && tab !== 'settings') { tab = 'draft'; }
   state.activeTab = tab;
-  document.querySelectorAll('.tab').forEach(button => {
-    button.classList.toggle('active', button.dataset.tab === tab);
-  });
+
+  const e = navEntry(tab);
+  if (e) {
+    if (sub && e.subs.some(s => s.id === sub)) state.navSub[tab] = sub;
+    else if (!e.subs.some(s => s.id === state.navSub[tab])) state.navSub[tab] = e.subs[0].id;
+    try {
+      localStorage.setItem('ff.tab', tab);
+      localStorage.setItem('ff.sub.' + tab, state.navSub[tab]);
+    } catch (err) {}
+  }
+
+  renderNav();
   renderTab();
-  // Start each tab at the top so its headers are visible (don't inherit the prior scroll).
+  // Start each view at the top so its headers are visible (don't inherit the prior scroll).
   window.scrollTo(0, 0);
 }
 
+function renderNav() {
+  const tab = state.activeTab;
+  const entry = navEntry(tab);
+
+  const bar = document.getElementById('bottomNav');
+  if (bar) {
+    bar.innerHTML = NAV.map(n => `
+      <button class="nav-btn ${n.id === tab ? 'active' : ''}" onclick="showTab('${n.id}')"
+              aria-current="${n.id === tab ? 'page' : 'false'}">
+        <svg viewBox="0 0 24 24" aria-hidden="true">${n.icon}</svg>
+        <span>${n.label}</span><span class="nav-dot"></span>
+      </button>`).join('');
+  }
+
+  const sub = document.getElementById('subnav');
+  if (sub) {
+    sub.innerHTML = (entry && entry.subs.length > 1)
+      ? entry.subs.map(s => `<button class="seg-btn ${state.navSub[tab] === s.id ? 'active' : ''}"
+          onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('')
+      : '';
+  }
+
+  const title = document.getElementById('viewTitle');
+  if (title) title.textContent = entry ? entry.label : 'Settings';
+  const gear = document.getElementById('settingsBtn');
+  if (gear) gear.classList.toggle('active', tab === 'settings');
+}
+
 function renderTab() {
-  if (state.activeTab === 'notes') renderLeagueNotes();
-  else if (state.activeTab === 'activity') renderActivity();
-  else if (state.activeTab === 'coach') renderCoachTab();
-  else if (state.activeTab === 'news') renderNews();
-  else renderDraftTab();
+  const tab = state.activeTab;
+  const sub = state.navSub[tab];
+
+  if (tab === 'settings') return renderSettings();
+
+  if (tab === 'trades') return renderCoachTab(undefined, sub === 'history' ? 'history' : 'build');
+
+  if (tab === 'teams') {
+    if (sub === 'myteam') return renderNews();
+    return renderCoachTab(undefined, sub === 'compare' ? 'league' : 'analyze');
+  }
+
+  if (tab === 'league') {
+    if (sub === 'matchups') return renderMatchups();
+    if (sub === 'trending') return renderTrending();
+    if (sub === 'notes') return renderLeagueNotes();
+    return renderActivity();
+  }
+
+  // Draft
+  if (sub === 'history') return renderDraftHistory();
+  return renderDraftBoard();
 }
 
 /* ---------- shared team helpers ---------- */
@@ -1716,22 +1851,13 @@ function draftBody() {
   return document.getElementById('draftBody') || document.getElementById('mainContent');
 }
 
-function renderDraftTab(mode) {
-  mode = mode || state.draftMode || 'board';
-  state.draftMode = mode;
-
-  document.getElementById('mainContent').innerHTML = `
-    <div class="coach-modes">
-      <button class="mode-btn ${mode === 'board' ? 'active' : ''}" onclick="renderDraftTab('board')">Draft Board</button>
-      <button class="mode-btn ${mode === 'order' ? 'active' : ''}" onclick="renderDraftTab('order')">Draft Order</button>
-      <button class="mode-btn ${mode === 'history' ? 'active' : ''}" onclick="renderDraftTab('history')">Draft History</button>
-    </div>
-    <div id="draftBody"></div>
-  `;
-
-  if (mode === 'order') renderDraftOrder();
-  else if (mode === 'history') renderDraftHistory();
-  else renderDraftBoard();
+// Every year the board can show, newest first: years Sleeper knows about plus the upcoming
+// rookie drafts, so the board and the old "draft order" screen share one year picker.
+function boardYears() {
+  const set = new Set((state.availableYears || []).map(Number).filter(Number.isFinite));
+  const first = Number(state.league && state.league.season) + 1;
+  if (Number.isFinite(first)) for (let y = first; y <= first + 2; y++) set.add(y);
+  return Array.from(set).sort((a, b) => b - a);
 }
 
 // name+pos -> Sleeper pid, for resolving hard-coded startup names to clickable players.
@@ -1754,7 +1880,7 @@ function nameToPid(name, pos) {
 function renderDraftHistory() {
   draftBody().innerHTML = `
     <div class="year-selector">
-      <span class="section-label" style="margin:0;">Draft History</span>
+      <span class="section-label" style="margin:0;">Season</span>
       <select class="year-select" id="draftHistSel" onchange="selectDraftHistYear(this.value)">
         <option>Loading…</option>
       </select>
@@ -1762,7 +1888,7 @@ function renderDraftHistory() {
     <div id="draftHistArea"><div class="status"><div class="spinner"></div><p>Loading drafts…</p></div></div>
   `;
   loadTradeHistory().then(() => {
-    if (state.activeTab !== 'draft' || state.draftMode !== 'history') return;
+    if (!viewActive('draft', 'history')) return;
     const th = state.tradeHistory;
     const seasons = Object.keys((th && th.seasonDraft) || {}).sort((a,b) => Number(b) - Number(a));
     const opts = ['<option value="espn">2024 · ESPN Startup</option>']
@@ -1836,47 +1962,30 @@ function sleeperDraftHtml(season) {
   return html;
 }
 
+/* The draft board is the one place the draft lives. For a year Sleeper has published an
+   order for, it shows the real board (slots, overall numbers and the players taken). For the
+   upcoming rookie draft, where no order exists yet, it shows the same board built from our
+   projected order — clearly labelled estimated, with the reason each team sits where it does.
+   Further-out years have no basis to project from, so they fall back to ownership by round. */
 function renderDraftBoard() {
-  const year = state.selectedDraftYear;
-  const draftForYear = state.drafts.find(d => String(d.season) === String(year));
-  const detail = state.draftDetails[String(year)];
-  const draftedByOverall = state.draftPicksBySeason[String(year)] || null;
+  state.draftMode = 'board';
 
-  let snakeOrder = [];
-  let hasExactDraftOrder = false;
-  let numRounds = leagueDraftRounds();
-
-  if (detail && detail.slot_to_roster_id) {
-    const slotMap = detail.slot_to_roster_id;
-    const slots = Object.keys(slotMap).map(Number).sort((a,b) => a - b);
-
-    snakeOrder = slots.map(s => String(slotMap[String(s)]));
-    hasExactDraftOrder = true;
-
-    if (detail.settings && detail.settings.rounds) {
-      numRounds = parseInt(detail.settings.rounds, 10);
-    }
-  } else {
-    snakeOrder = Object.keys(state.ownerMap)
-      .map(Number)
-      .sort((a,b) => a - b)
-      .map(String);
-
-    if (draftForYear && draftForYear.settings && draftForYear.settings.rounds) {
-      numRounds = parseInt(draftForYear.settings.rounds, 10);
-    }
+  const years = boardYears();
+  let year = state.selectedDraftYear;
+  if (!years.some(y => String(y) === String(year))) {
+    year = years[0];
+    state.selectedDraftYear = year;
   }
 
-  const yearPicks = state.tradedPicks.filter(p => String(p.season) === String(year));
-  const finalOwnerMap = buildFinalOwnerMap(yearPicks);
-  const showSelections = !!draftedByOverall;
+  const nextYear = Number(state.league && state.league.season) + 1;
+  const detail = state.draftDetails[String(year)];
+  const hasExactDraftOrder = !!(detail && detail.slot_to_roster_id);
 
-  let html = `
+  const selector = `
     <div class="year-selector">
-      <span class="section-label" style="margin:0;">Draft Board</span>
-
-      <select class="year-select" onchange="selectDraftYear(this.value)">
-        ${state.availableYears.map(y => `
+      <span class="section-label" style="margin:0;">Season</span>
+      <select class="year-select" aria-label="Draft year" onchange="selectDraftYear(this.value)">
+        ${years.map(y => `
           <option value="${y}" ${String(y) === String(year) ? 'selected' : ''}>${y}</option>
         `).join('')}
       </select>
@@ -1884,71 +1993,87 @@ function renderDraftBoard() {
   `;
 
   if (hasExactDraftOrder) {
-    let banner = `Real draft order from Sleeper · ${year} · ${numRounds} rounds · ${snakeOrder.length} teams`;
-
-    if (detail.status === 'complete') {
-      banner += ' · Draft complete';
-    } else if (detail.status === 'drafting') {
-      banner += ' · Draft in progress';
-    } else if (detail.status === 'pre_draft' && detail.start_time) {
-      banner += ' · Draft: ' + new Date(detail.start_time).toLocaleString(undefined, {
-        month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
-      });
-    }
-
-    html += `<div class="info-banner">${banner}</div>`;
-  } else {
-    html += `<div class="info-banner">Draft order not set yet for ${year} — showing pick ownership by round</div>`;
+    draftBody().innerHTML = selector + realDraftBoardHtml(year, detail);
+    return;
   }
 
+  // No published order. The next rookie draft is the one we can actually project.
+  if (Number(year) === nextYear) {
+    const liveToggle = `
+      <div class="year-selector" style="margin:10px 0">
+        <span class="section-label" style="margin:0;">Scoring</span>
+        <select class="year-select" aria-label="Points possible reporting mode" onchange="setDraftOrderLive(this.value)">
+          <option value="completed" ${!state.draftOrderLive ? 'selected' : ''}>Completed weeks</option>
+          <option value="live" ${state.draftOrderLive ? 'selected' : ''}>Include live week</option>
+        </select>
+      </div>`;
+
+    draftBody().innerHTML = selector + liveToggle +
+      `<div id="draftOrderArea"><div class="status"><div class="spinner"></div><p>Crunching points possible…</p></div></div>`;
+
+    loadDraftOrder().then(() => {
+      if (!viewActive('draft', 'board') || String(state.selectedDraftYear) !== String(year)) return;
+      const el = document.getElementById('draftOrderArea');
+      if (el) el.innerHTML = draftOrderHtml();
+    }).catch(e => {
+      const el = document.getElementById('draftOrderArea');
+      if (el) el.innerHTML = '<div class="error-msg">Could not load draft order: ' + e.message + '</div>';
+    });
+    return;
+  }
+
+  draftBody().innerHTML = selector + futureDraftOwnershipHtml(year);
+}
+
+// The published board for a year whose slot order Sleeper has set.
+function realDraftBoardHtml(year, detail) {
+  const draftedByOverall = state.draftPicksBySeason[String(year)] || null;
+  const slotMap = detail.slot_to_roster_id;
+  const slots = Object.keys(slotMap).map(Number).sort((a, b) => a - b);
+  const snakeOrder = slots.map(s => String(slotMap[String(s)]));
+
+  let numRounds = leagueDraftRounds();
+  if (detail.settings && detail.settings.rounds) numRounds = parseInt(detail.settings.rounds, 10);
+
+  const finalOwnerMap = buildFinalOwnerMap(state.tradedPicks.filter(p => String(p.season) === String(year)));
+  const showSelections = !!draftedByOverall;
+
+  let banner = `Real draft order from Sleeper · ${year} · ${numRounds} rounds · ${snakeOrder.length} teams`;
+  if (detail.status === 'complete') banner += ' · Draft complete';
+  else if (detail.status === 'drafting') banner += ' · Draft in progress';
+  else if (detail.status === 'pre_draft' && detail.start_time) {
+    banner += ' · Draft: ' + new Date(detail.start_time).toLocaleString(undefined, {
+      month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
+    });
+  }
+
+  let html = `<div class="info-banner">${banner}</div>`;
   html += `<div class="section-label">${year} Draft — ${numRounds} Rounds</div>`;
   html += `<div class="draft-board"><table class="board-table">`;
 
-  let headers = '';
-  let colCount = 2;
-
-  if (hasExactDraftOrder) {
-    headers += `<th>Pick</th><th>Overall</th>`;
-    colCount += 2;
-  }
-
-  headers += `<th>Pick Goes To</th>`;
-
-  if (showSelections) {
-    headers += `<th>Selection</th>`;
-    colCount += 1;
-  }
-
+  let headers = `<th>Pick</th><th>Overall</th><th>Pick Goes To</th>`;
+  let colCount = 4;
+  if (showSelections) { headers += `<th>Selection</th>`; colCount += 1; }
   headers += `<th>Original Slot</th>`;
-
   html += `<thead><tr>${headers}</tr></thead><tbody>`;
 
   for (let round = 1; round <= numRounds; round++) {
     html += `<tr class="round-header"><td colspan="${colCount}">Round ${round}</td></tr>`;
 
-    const roundOrder = hasExactDraftOrder && isRoundReversed(round, detail)
-      ? [...snakeOrder].reverse()
-      : snakeOrder;
+    const roundOrder = isRoundReversed(round, detail) ? [...snakeOrder].reverse() : snakeOrder;
 
     roundOrder.forEach((origRosterId, idx) => {
       const key = String(origRosterId) + '_' + String(round);
       const currentOwner = finalOwnerMap[key] || String(origRosterId);
       const isSame = String(currentOwner) === String(origRosterId);
+      const overall = (round - 1) * roundOrder.length + idx + 1;
 
       html += '<tr>';
-
-      if (hasExactDraftOrder) {
-        const slot = `${round}.${String(idx + 1).padStart(2, '0')}`;
-        const overall = (round - 1) * roundOrder.length + idx + 1;
-        html += `<td class="pick-num">${slot}</td><td class="overall-num">#${overall}</td>`;
-      }
-
+      html += `<td class="pick-num">${round}.${String(idx + 1).padStart(2, '0')}</td><td class="overall-num">#${overall}</td>`;
       html += `<td class="team-cell">${teamLink(currentOwner)}</td>`;
 
       if (showSelections) {
-        const overall = (round - 1) * roundOrder.length + idx + 1;
         const pick = draftedByOverall[overall];
-
         if (pick) {
           const md = pick.metadata || {};
           const pname = pick.player_id ? pLink(pick.player_id)
@@ -1965,13 +2090,11 @@ function renderDraftBoard() {
     });
   }
 
-  html += `</tbody></table></div>`;
-
-  draftBody().innerHTML = html;
+  return html + `</tbody></table></div>`;
 }
 
 function selectDraftYear(year) {
-  state.selectedDraftYear = year;
+  state.selectedDraftYear = Number(year) || year;
   renderDraftBoard();
 }
 
@@ -3809,7 +3932,7 @@ function tradeBuilderHtml() {
   const notIn = state.rosters.map(r => String(r.roster_id)).filter(t => parts.indexOf(t) === -1)
     .sort((a,b) => teamName(a).localeCompare(teamName(b)));
 
-  let html = `<div class="section-label" style="margin-top:0;">Trade Builder</div>`;
+  let html = '';
   html += `<div class="tb-teams">`;
   parts.forEach(t => {
     html += `<span class="tb-chip">${teamName(t)} <button title="Remove team" onclick="tbRemoveTeam('${t}')">&times;</button></span>`;
@@ -4016,13 +4139,8 @@ function renderCoachTab(rosterId, mode) {
     .map(rid => `<option value="${rid}" ${rid === sel ? 'selected' : ''}>${teamName(rid)}</option>`)
     .join('');
 
+  // The mode is chosen by the segmented control in the header, not by a bar in here.
   document.getElementById('mainContent').innerHTML = `
-    <div class="coach-modes">
-      <button class="mode-btn ${mode === 'build' ? 'active' : ''}" onclick="renderCoachTab(undefined,'build')">Trade Builder</button>
-      <button class="mode-btn ${mode === 'analyze' ? 'active' : ''}" onclick="renderCoachTab(undefined,'analyze')">Team Analysis</button>
-      <button class="mode-btn ${mode === 'league' ? 'active' : ''}" onclick="renderCoachTab(undefined,'league')">Analyze League</button>
-      <button class="mode-btn ${mode === 'history' ? 'active' : ''}" onclick="renderCoachTab(undefined,'history')">Trade History</button>
-    </div>
     ${mode === 'analyze' ? `
       <div class="year-selector">
         <span class="section-label" style="margin:0;">Analyze team</span>
@@ -4044,21 +4162,21 @@ function renderCoachTab(rosterId, mode) {
           v.err + '). Try again in a moment.</div>';
         return;
       }
-      if (state.activeTab !== 'coach' || document.getElementById('coachBody') !== body) return;
+      if (!coachTabActive() || document.getElementById('coachBody') !== body) return;
 
       if (mode === 'build') {
         tbEnsureInit();
         body.innerHTML = tradeBuilderHtml();
         if (!state.draftOrder && !state.draftOrderLoading) {
           loadDraftOrder().then(() => {
-            if (state.activeTab === 'coach' && state.coachMode === 'build') tbRender();
+            if (coachActive('build')) tbRender();
           }).catch(() => {});
         }
       } else if (mode === 'history') {
         body.innerHTML = '<div class="status"><div class="spinner"></div><p>Loading trades from your league history…</p></div>';
         await loadTradeHistory();
         await ensureFrozenGrades();
-        if (state.activeTab !== 'coach' || state.coachMode !== 'history') return;
+        if (!coachActive('history')) return;
         body.innerHTML = tradeHistoryHtml();
       } else if (mode === 'league') {
         body.innerHTML = leagueReport(myRosterId());
@@ -4069,7 +4187,7 @@ function renderCoachTab(rosterId, mode) {
         }
         // Team Analysis uses trending as its free-agent signal.
         if (!state.trending && !state.trendingLoading) await loadTrending();
-        if (state.activeTab !== 'coach' || document.getElementById('coachBody') !== body) return;
+        if (!coachTabActive() || document.getElementById('coachBody') !== body) return;
         body.innerHTML = coachReport(sel);
       }
     } catch(e) {
@@ -4850,23 +4968,11 @@ async function loadDraftOrder() {
   return s.draftOrder;
 }
 
-function draftOrderYears() {
-  const first = Number(state.league && state.league.season) + 1;
-  const years = new Set((state.availableYears || []).map(Number).filter(y => Number.isFinite(y) && y >= first));
-  // Include future seasons even if no picks have been traded yet.
-  for (let y = first; y <= first + 4; y++) years.add(y);
-  return Array.from(years).sort((a, b) => a - b);
-}
-
-function selectDraftOrderYear(year) {
-  state.draftOrderYear = Number(year);
-  renderDraftOrder();
-}
-
+// Years far enough out that there's no season to project from: show who owns what, by round.
 function futureDraftOwnershipHtml(year) {
   const rounds = leagueDraftRounds();
   const ids = state.rosters.map(r => String(r.roster_id));
-  let html = `<div class="info-banner">${year} draft positions are not known. Picks are grouped by round, not projected into a specific order. Ownership reflects trades recorded by Sleeper.</div>`;
+  let html = `<div class="info-banner">${year} draft positions are not known yet — there's no completed season to project from. Picks are grouped by round; ownership reflects trades recorded by Sleeper.</div>`;
   html += `<div class="draft-board"><table class="board-table"><thead><tr><th>Round</th><th>Original team</th><th>Current holder</th></tr></thead><tbody>`;
   for (let round = 1; round <= rounds; round++) {
     html += `<tr class="round-header"><td colspan="3">Round ${round}</td></tr>`;
@@ -4879,35 +4985,11 @@ function futureDraftOwnershipHtml(year) {
   return html + `</tbody></table></div>`;
 }
 
+// Points-possible reporting mode for the projected order (completed weeks vs. live week).
 function setDraftOrderLive(val) {
   state.draftOrderLive = val === 'live';
   state.draftOrder = null;
-  renderDraftOrder();
-}
-function renderDraftOrder() {
-  const firstYear = Number(state.league && state.league.season) + 1;
-  const years = draftOrderYears();
-  if (!years.includes(Number(state.draftOrderYear))) state.draftOrderYear = firstYear;
-  const year = Number(state.draftOrderYear);
-  draftBody().innerHTML = `
-    <div class="year-selector">
-      <span class="section-label" style="margin:0;">Rookie Draft Order</span>
-      <select class="year-select" aria-label="Draft order year" onchange="selectDraftOrderYear(this.value)">
-        ${years.map(y => `<option value="${y}" ${y === year ? 'selected' : ''}>${y}</option>`).join('')}
-      </select>
-    </div>
-    ${year === firstYear ? `<div class="year-selector" style="margin:10px 0"><span class="tb-meta">Max PF through</span><select aria-label="Points possible reporting mode" onchange="setDraftOrderLive(this.value)"><option value="completed" ${!state.draftOrderLive?'selected':''}>Completed weeks (default)</option><option value="live" ${state.draftOrderLive?'selected':''}>Live including active week</option></select></div>` : ''}
-    <div id="draftOrderArea">${year > firstYear ? futureDraftOwnershipHtml(year) : '<div class="status"><div class="spinner"></div><p>Crunching points possible…</p></div>'}</div>
-  `;
-  if (year > firstYear) return;
-  loadDraftOrder().then(() => {
-    if (state.activeTab !== 'draft' || state.draftMode !== 'order' || Number(state.draftOrderYear) !== year) return;
-    const el = document.getElementById('draftOrderArea');
-    if (el) el.innerHTML = draftOrderHtml();
-  }).catch(e => {
-    const el = document.getElementById('draftOrderArea');
-    if (el) el.innerHTML = '<div class="error-msg">Could not load draft order: ' + e.message + '</div>';
-  });
+  renderDraftBoard();
 }
 
 /* ---------- Rookie draft order — single source of truth ----------
@@ -4973,39 +5055,48 @@ function draftOrderHtml() {
   const ids = state.rosters.map(r => String(r.roster_id));
   const played = ids.reduce((n, id) => n + (d.stats[id] ? d.stats[id].weeks : 0), 0);
 
-  const rules = `<div class="coach-sub" style="margin-bottom:16px;">
-    Picks 1–4 go to the four non-playoff teams, worst <b>points&nbsp;possible</b> picking first.
-    Picks 5–8 go to the playoff teams by finish: champion picks last (8th), runner-up 7th, and the two
-    semifinal losers take 5th &amp; 6th by their points possible in the 3rd-place game.
-  </div>`;
+  // Folded away by default: it's reference material, not something to scroll past every visit.
+  const rules = `<details class="lr-cat" style="margin-bottom:12px;">
+    <summary class="lr-cat-sum"><span class="lr-cat-title">How this order is set</span></summary>
+    <div class="coach-sub" style="padding:10px 12px 12px;">
+      Picks 1–4 go to the four non-playoff teams, worst <b>points&nbsp;possible</b> picking first.
+      Picks 5–8 go to the playoff teams by finish: champion picks last (8th), runner-up 7th, and the
+      two semifinal losers take 5th &amp; 6th by their points possible in the 3rd-place game itself.
+      Holders shown include every trade Sleeper has recorded.
+    </div>
+  </details>`;
 
-  if (!played) {
-    return rules + `<div class="info-banner">No completed scoring weeks yet for ${state.league.season} in this view. Switch to Live to see partial scores.</div>`;
+  const res = played ? leagueDraftOrder() : null;
+  if (!res) {
+    return `<div class="info-banner">No completed scoring weeks yet for ${state.league.season} in this view. Switch to Live to see partial scores.</div>` + rules;
   }
 
-  const res = leagueDraftOrder();
-  if (!res) return rules + `<div class="info-banner">No completed scoring weeks yet for ${state.league.season} in this view. Switch to Live to see partial scores.</div>`;
   const order = res.order;
   const bracketDone = res.bracketDone;
+  const through = d.live
+    ? 'live, including the active week'
+    : 'completed weeks through week ' + Math.max(0, d.throughWeek);
 
-  let html = `<div class="info-banner">${d.live ? 'LIVE — includes the active, partially scored week' : 'Completed weeks only — through week '+Math.max(0,d.throughWeek)}. Draft positions remain estimated until finalized.</div>` + rules;
-  if (!bracketDone) html += `<div class="info-banner">Estimated, not finalized — Projected order — playoffs haven't finished, so this ranks everyone by points possible so far. Finish-based picks (5–8) lock in once the bracket completes.</div>`;
+  let html = `<div class="info-banner">${bracketDone
+    ? `Final order — the bracket is complete, so these slots are locked. Based on ${through}.`
+    : `Projected order — the playoffs haven't finished, so slots can still move. Based on ${through}.`}</div>` + rules;
 
   const rounds = leagueDraftRounds();
   const draftYear = Number(state.league.season) + 1;
-  html += `<div class="coach-sub">${bracketDone ? 'Finalized draft order' : 'ESTIMATED draft order — slots can change until the season ends'}. Current pick holders include completed trades.</div>`;
-  html += `<div class="draft-board"><table class="board-table"><thead><tr><th>Pick</th><th>Original team</th><th>Current holder</th><th>Status / basis</th></tr></thead><tbody>`;
+
+  html += `<div class="draft-board"><table class="board-table"><thead><tr>
+      <th>Pick</th><th>Holder</th><th>${bracketDone ? 'Why' : 'Projected on'}</th>
+    </tr></thead><tbody>`;
   for (let round = 1; round <= rounds; round++) {
+    html += `<tr class="round-header"><td colspan="3">Round ${round}</td></tr>`;
     order.forEach(o => {
-      // League draft order is the same within each round for linear rookie drafts.
+      // A linear rookie draft keeps the same order every round.
       const owner = getCurrentOwnerForPick(draftYear, o.id, round);
       const traded = String(owner) !== String(o.id);
-      const tier = o.pick <= Math.ceil(ids.length / 3) ? 'Early' : o.pick <= Math.ceil(ids.length * 2 / 3) ? 'Mid' : 'Late';
       html += `<tr>
         <td class="pick-num">${round}.${String(o.pick).padStart(2, '0')}</td>
-        <td class="team-cell">${teamLink(o.id, true)}</td>
-        <td class="team-cell">${teamLink(owner, true)}${traded ? ' <span class="tb-meta">(traded)</span>' : ''}</td>
-        <td class="tb-meta">${bracketDone ? 'Finalized' : 'Estimated · ' + tier}<div>${o.basis}</div></td>
+        <td class="team-cell">${teamLink(owner, true)}${traded ? `<div class="tb-meta">from ${escHtml(teamName(o.id))}</div>` : ''}</td>
+        <td class="tb-meta">${o.basis}</td>
       </tr>`;
     });
   }
@@ -5050,7 +5141,7 @@ async function loadBrackets() {
     s.bracketsLoading = false;
   }
 
-  if (s !== state || state.activeTab !== 'standings' || !state.brackets) return;
+  if (s !== state || !state.brackets) return;
 
   const target = document.getElementById('bracketSection');
   if (!target) return;
@@ -5165,7 +5256,7 @@ async function loadMatchups(week) {
   }
 
   // The user may have changed league, tab, or week while we were fetching.
-  if (s !== state || state.activeTab !== 'matchups' || state.selectedWeek !== week) return;
+  if (s !== state || !viewActive('league', 'matchups') || state.selectedWeek !== week) return;
 
   const target = document.getElementById('matchupArea');
   if (!target) return;
@@ -5265,7 +5356,7 @@ async function loadActivity() {
     s.transactionsLoading = false;
   }
 
-  if (s !== state || state.activeTab !== 'activity' || !state.transactions) return;
+  if (s !== state || !viewActive('league', 'activity') || !state.transactions) return;
 
   const target = document.getElementById('activityArea');
   if (!target) return;
@@ -5380,7 +5471,7 @@ async function loadTrending() {
     s.trendingLoading = false;
   }
 
-  if (s !== state || state.activeTab !== 'trending' || !state.trending) return;
+  if (s !== state || !viewActive('league', 'trending') || !state.trending) return;
 
   const target = document.getElementById('trendingArea');
   if (!target) return;
@@ -5539,7 +5630,7 @@ async function loadMyTeam(rid) {
     }
   }
 
-  if (s !== state || state.activeTab !== 'news' || String(myRosterId()) !== String(rid)) return;
+  if (s !== state || !viewActive('teams', 'myteam') || String(myRosterId()) !== String(rid)) return;
 
   const target = document.getElementById('myTeamArea');
   if (!target) return;
@@ -5734,10 +5825,7 @@ function applyLeagueChange() {
   state = freshState();
   state.notesUnlocked = notesUnlocked;
   state.activeTab = 'draft';
-
-  document.querySelectorAll('.tab').forEach(button => {
-    button.classList.toggle('active', button.dataset.tab === 'draft');
-  });
+  renderNav();
 
   init();
 }
