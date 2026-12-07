@@ -1250,20 +1250,27 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mc-pts { font-family:'Bebas Neue',sans-serif; font-size:1.9rem; letter-spacing:1px; line-height:1.1; }
 .mc-proj { font-family:'DM Mono',monospace; font-size:.72rem; color:var(--muted); }
 .mc-vs { flex:none; font-family:'DM Mono',monospace; font-size:.7rem; color:var(--muted); padding-top:26px; }
-.mc-rows { display:flex; flex-direction:column; gap:7px; }
-.mc-row { display:flex; align-items:stretch; gap:8px; background:var(--card);
-  border:1px solid var(--border); border-radius:10px; padding:9px 10px; }
+.mc-rows { display:flex; flex-direction:column; gap:4px; }
+.mc-row { display:flex; align-items:stretch; gap:6px; background:var(--card);
+  border:1px solid var(--border); border-radius:9px; padding:4px 7px; }
+.mc-line { display:flex; align-items:baseline; gap:6px; }
+.mc-line .mc-pl { min-width:0; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mc-line b { flex:none; font-family:'DM Mono',monospace; font-size:.84rem; color:var(--text); }
+.mc-line b.live { color:var(--green); }
+.mc-line b.pre { color:var(--muted); }
+.mc-sub { font-size:.54rem; line-height:1.3; color:var(--muted); font-family:'DM Mono',monospace;
+  overflow-wrap:anywhere; }
 .mc-side { flex:1 1 0; min-width:0; }
 .mc-side.empty { display:flex; align-items:center; justify-content:center; }
-.mc-pl { font-weight:600; font-size:.86rem; overflow-wrap:anywhere; }
+.mc-pl { font-weight:600; font-size:.76rem; overflow-wrap:anywhere; }
 .mc-score { display:flex; align-items:baseline; gap:6px; margin-top:2px; }
 .mc-score b { font-family:'DM Mono',monospace; font-size:1rem; }
 .mc-game.done { color:var(--muted); }
 .mc-game.live { color:var(--green); }
 .mc-stats { margin-top:2px; }
-.mc-slot { flex:none; width:46px; display:flex; align-items:center; justify-content:center;
-  font-family:'DM Mono',monospace; font-size:.6rem; letter-spacing:.5px; color:var(--muted);
-  background:rgba(255,255,255,.04); border-radius:7px; text-align:center; overflow-wrap:anywhere; }
+.mc-slot { flex:none; width:34px; display:flex; align-items:center; justify-content:center;
+  font-family:'DM Mono',monospace; font-size:.52rem; letter-spacing:.3px; color:var(--muted);
+  background:rgba(255,255,255,.04); border-radius:6px; text-align:center; overflow-wrap:anywhere; }
 /* Bench rows sit under the starters, visibly quieter. */
 .mc-bench .mc-row { background:rgba(22,28,42,.5); border-color:rgba(30,39,64,.6); }
 .mc-bench .mc-pl { font-weight:500; color:#aab3c6; }
@@ -1288,6 +1295,31 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mc-best-pl { min-width:0; font-size:.76rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mc-best-row b { font-family:'DM Mono',monospace; font-size:.76rem; }
 .mc-bestwrap { margin-top:10px; }
+
+/* Draft board: points possible, week by week. */
+.pp-team > summary.pp-team-sum { display:flex; align-items:baseline; gap:8px; cursor:pointer;
+  list-style:none; padding:7px 4px; border-top:1px solid rgba(30,39,64,.6); }
+.pp-team:first-of-type > summary { border-top:0; }
+.pp-team > summary::-webkit-details-marker { display:none; }
+.pp-team-n { flex:1 1 auto; min-width:0; font-size:.84rem; font-weight:600;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pp-team-n::before { content:'▸ '; color:var(--muted); font-weight:400; }
+.pp-team[open] .pp-team-n::before { content:'▾ '; }
+.pp-team-sum b { flex:none; font-family:'DM Mono',monospace; font-size:.88rem; color:var(--green); }
+.pp-weeks { padding:2px 0 8px 14px; }
+.pp-wk-head, .pp-wk-sum { display:grid; grid-template-columns:44px 1fr 1fr 62px; gap:0 6px;
+  align-items:baseline; font-family:'DM Mono',monospace; font-size:.64rem; padding:3px 4px; }
+.pp-wk-head { color:var(--muted); font-size:.55rem; letter-spacing:.5px; text-transform:uppercase;
+  border-bottom:1px solid rgba(30,39,64,.6); }
+.pp-wk-sum { cursor:pointer; list-style:none; border-top:1px solid rgba(30,39,64,.4); }
+.pp-wk > summary::-webkit-details-marker { display:none; }
+.pp-wk-a, .pp-wk-p { text-align:right; }
+.pp-wk-p { color:var(--green); }
+.pp-wk-l { text-align:right; color:var(--muted); }
+.pp-wk-l.on { color:var(--accent); }
+.pp-wk-body { padding:6px 4px 10px; }
+.pp-wk:not([open]) > .pp-wk-body { display:none !important; }
+.pp-team:not([open]) > .pp-weeks { display:none !important; }
 
 .matchup-row { cursor:pointer; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
@@ -5789,6 +5821,53 @@ function draftOrderHtml() {
     ? `Final order — the bracket is complete, so these slots are locked. Based on ${through}.`
     : `Projected order — the playoffs haven't finished, so slots can still move. Based on ${through}.`}</div>` + rules;
 
+  /* Points possible decides this order, so the working is available here too: every team,
+     week by week, with the lineup that produced each week's figure. Folded away by
+     default — it's a few hundred rows if you open all of it. */
+  const counted = d.regWeeks.filter(w => (d.byWeek[w] || []).some(m => (m.points || 0) > 0) &&
+                                         (d.live || w < Math.max(1, d.throughWeek + 1)));
+  const weekRow = (id, w) => {
+    const m = (d.byWeek[w] || []).find(x => String(x.roster_id) === id);
+    if (!m || (m.points || 0) <= 0) return '';
+    const poss = bestBallPoints(m.players_points || {});
+    const left = poss - (m.points || 0);
+    return `<details class="lr-rowd pp-wk">
+      <summary class="pp-wk-sum">
+        <span class="pp-wk-n">Wk ${w}</span>
+        <span class="pp-wk-a">${(m.points || 0).toFixed(1)}</span>
+        <span class="pp-wk-p">${poss.toFixed(1)}</span>
+        <span class="pp-wk-l ${left > 0.005 ? 'on' : ''}">${left > 0.005 ? '−' + left.toFixed(1) : 'optimal'}</span>
+      </summary>
+      <div class="pp-wk-body">${bestLineupBlockHtml(m, 'Week ' + w + ' best lineup')}</div>
+    </details>`;
+  };
+  const possibleWorking = `<details class="lr-cat" style="margin-bottom:12px;">
+    <summary class="lr-cat-sum">
+      <span class="lr-cat-title">Points possible, week by week</span>
+      <span class="lr-cat-lead">the lineup behind every figure</span>
+    </summary>
+    <div class="lr-list">
+      ${ids.slice().sort((x, y) => (d.stats[x] ? d.stats[x].possible : 0) - (d.stats[y] ? d.stats[y].possible : 0))
+        .map(id => {
+          const st = d.stats[id] || { actual: 0, possible: 0, weeks: 0 };
+          return `<details class="lr-rowd pp-team">
+            <summary class="pp-team-sum">
+              <span class="pp-team-n">${escHtml(teamName(id))}</span>
+              <span class="tb-meta">${st.weeks} wk · scored ${st.actual.toFixed(0)}</span>
+              <b>${st.possible.toFixed(0)}</b>
+            </summary>
+            <div class="pp-weeks">
+              <div class="pp-wk-head"><span class="pp-wk-n">Week</span><span class="pp-wk-a">Scored</span>
+                <span class="pp-wk-p">Possible</span><span class="pp-wk-l">Left</span></div>
+              ${counted.map(w => weekRow(id, w)).join('') || '<div class="empty">No completed weeks yet.</div>'}
+            </div>
+          </details>`;
+        }).join('')}
+    </div>
+  </details>`;
+
+  html += possibleWorking;
+
   const rounds = leagueDraftRounds();
   const draftYear = Number(state.league.season) + 1;
 
@@ -6397,6 +6476,30 @@ async function openMatchup(rosterId) {
   }
 }
 
+/* One team's best possible lineup for one week, with what it actually scored. Shared by
+   the matchup card and the draft board, so the two can't describe points possible
+   differently. */
+function bestLineupBlockHtml(m, title) {
+  if (!m) return '';
+  const best = bestBallLineup(m.players_points || {});
+  const actual = m.points || 0;
+  const left = best.total - actual;
+  const st = (m.starters || []).map(String);
+  return `<div class="mc-best">
+    <div class="mc-best-head">
+      <span class="mc-best-name">${escHtml(title)}</span>
+      <b>${best.total.toFixed(2)}</b>
+      <span class="tb-meta">scored ${actual.toFixed(2)} · ${
+        left > 0.005 ? left.toFixed(2) + ' left on the bench' : 'started the best lineup'}</span>
+    </div>
+    ${best.picks.map(pk => `<div class="mc-best-row ${pk.pid && st.indexOf(String(pk.pid)) === -1 ? 'miss' : ''}">
+      <span class="mc-best-slot">${escHtml(pk.slot)}</span>
+      <span class="mc-best-pl">${pk.pid ? pLink(pk.pid) : '<span class="tb-meta">—</span>'}</span>
+      <b>${pk.pts.toFixed(2)}</b>
+    </div>`).join('')}
+  </div>`;
+}
+
 function matchupCardHtml(rosterId, wk) {
   const all = state.matchupsByWeek[wk] || [];
   const a = all.find(m => String(m.roster_id) === String(rosterId));
@@ -6416,23 +6519,32 @@ function matchupCardHtml(rosterId, wk) {
   };
 
   // Starters paired off in lineup order, the way the league's slots are laid out.
-  const slots = (state.league && state.league.roster_positions || []).filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI');
+  // Same short slot labels the Teams views use — SUPER_FLEX doesn't fit a 34px gutter.
+  const slots = (state.league && state.league.roster_positions || [])
+    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI')
+    .map(x => ({ SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' })[x] || x);
   const aS = (a.starters || []), bS = (b && b.starters) || [];
+  /* Two tight lines per player: name and score, then everything else — position, team,
+     projection, game state and the stat line — in one small run underneath. The old cell
+     stacked five separate lines, which made a nine-slot matchup several screens long. */
   const cell = (m, pid) => {
-      if (!pid || pid === '0') return '<div class="mc-side empty"><span class="tb-meta">—</span></div>';
-      const pl = state.players[pid] || {};
-      const pts = livePointsFor(pid, ((m && m.players_points) || {})[pid]);
-      const g = gameFor(pid);
-      const done = g && g.status === 'complete';
-      const pre = !g || g.status === 'pre_game';
-      return `<div class="mc-side">
-        <div class="mc-pl">${pLink(pid)}</div>
-        <div class="tb-meta">${escHtml(pl.position || '')} · ${escHtml(pl.team || 'FA')}</div>
-        <div class="mc-score"><b>${pre ? '–' : (pts == null ? '0.00' : pts.toFixed(2))}</b>
-          <span class="tb-meta">${projPoints(pid).toFixed(2)}</span></div>
-        <div class="tb-meta mc-game ${done ? 'done' : (pre ? '' : 'live')}">${escHtml(gameLineFor(pid))}</div>
-        ${statLineFor(pid) ? `<div class="tb-meta mc-stats">${escHtml(statLineFor(pid))}</div>` : ''}
-      </div>`;
+    if (!pid || pid === '0') return '<div class="mc-side empty"><span class="tb-meta">—</span></div>';
+    const pl = state.players[pid] || {};
+    const pts = livePointsFor(pid, ((m && m.players_points) || {})[pid]);
+    const g = gameFor(pid);
+    const done = g && g.status === 'complete';
+    const pre = !g || g.status === 'pre_game';
+    const bits = [
+      [pl.position, pl.team || 'FA'].filter(Boolean).join('·'),
+      'pr ' + projPoints(pid).toFixed(1),
+      gameLineFor(pid),
+      statLineFor(pid)
+    ].filter(Boolean);
+    return `<div class="mc-side">
+      <div class="mc-line"><span class="mc-pl">${pLink(pid)}</span>
+        <b class="${done ? 'done' : (pre ? 'pre' : 'live')}">${pre ? '–' : (pts == null ? '0.00' : pts.toFixed(2))}</b></div>
+      <div class="mc-sub">${escHtml(bits.join(' · '))}</div>
+    </div>`;
   };
 
   const rows = [];
@@ -6466,38 +6578,20 @@ function matchupCardHtml(rosterId, wk) {
   /* What the week could have been. Points possible already drives the draft order; this
      shows the lineup behind the number — which player each slot would have held, and how
      much was left on the bench. */
-  const bestBlock = m => {
-    if (!m) return '<div class="mc-team"></div>';
-    const best = bestBallLineup(m.players_points || {});
-    const actual = m.points || 0;
-    const left = best.total - actual;
-    const st = (m.starters || []).map(String);
-    return `<div class="mc-best">
-      <div class="mc-best-head">
-        <span class="mc-best-name">${escHtml(teamName(m.roster_id))}</span>
-        <b>${best.total.toFixed(2)}</b>
-        <span class="tb-meta">${left > 0.005 ? left.toFixed(2) + ' left on the bench' : 'started the best lineup'}</span>
-      </div>
-      ${best.picks.map(pk => `<div class="mc-best-row ${pk.pid && st.indexOf(String(pk.pid)) === -1 ? 'miss' : ''}">
-        <span class="mc-best-slot">${escHtml(pk.slot)}</span>
-        <span class="mc-best-pl">${pk.pid ? pLink(pk.pid) : '<span class="tb-meta">—</span>'}</span>
-        <b>${pk.pts.toFixed(2)}</b>
-      </div>`).join('')}
-    </div>`;
-  };
+  const bestBlock = m => m ? bestLineupBlockHtml(m, teamName(m.roster_id)) : '<div class="mc-team"></div>';
 
   return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
-    <div class="detail-title">Starters · week ${wk}</div>
-    <div class="mc-rows">${rows.join('')}</div>
-    ${benchRows.length ? `<div class="detail-title">Bench</div>
-      <div class="mc-rows mc-bench">${benchRows.join('')}</div>` : ''}
-    <details class="lr-cat mc-bestwrap">
+    <details class="lr-cat mc-bestwrap" open>
       <summary class="lr-cat-sum">
         <span class="lr-cat-title">Best possible lineup</span>
         <span class="lr-cat-lead">what week ${wk} allowed</span>
       </summary>
       <div class="lr-list mc-bests">${bestBlock(a)}${bestBlock(b)}</div>
     </details>
+    <div class="detail-title">Starters · week ${wk}</div>
+    <div class="mc-rows">${rows.join('')}</div>
+    ${benchRows.length ? `<div class="detail-title">Bench</div>
+      <div class="mc-rows mc-bench">${benchRows.join('')}</div>` : ''}
     <div class="tb-meta" style="margin-top:12px">Top figure is live points, the smaller one is Sleeper's projection for the week. Projected totals count a finished player at what they scored, a player yet to kick off at their full projection, and a player mid-game at what they have plus the rest of their projection pro-rated by time left. A highlighted row in the best lineup is a player who was on the bench.</div>`;
 }
 
