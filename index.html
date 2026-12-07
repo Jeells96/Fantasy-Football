@@ -1106,6 +1106,50 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   min-width:40px; text-align:right; }
 .live-mu .lm-vs { font-family:'DM Mono',monospace; font-size:.56rem; color:var(--muted);
   text-align:center; }
+/* The two pages of the board, and the tab strip that names them. */
+.lv-tabs { display:flex; align-items:center; gap:4px; padding:4px 6px;
+  border-bottom:1px solid var(--border); background:rgba(0,0,0,.2); }
+.lv-tab { flex:0 0 auto; background:none; border:none; border-radius:7px; cursor:pointer;
+  color:var(--muted); font-family:'DM Mono',monospace; font-size:.6rem; letter-spacing:.8px;
+  text-transform:uppercase; padding:4px 9px; }
+.lv-tab.on { background:var(--accent); color:#000; font-weight:600; }
+.lv-clear { margin-left:auto; background:none; border:1px solid var(--accent); border-radius:7px;
+  color:var(--accent); font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
+  text-transform:uppercase; padding:3px 7px; cursor:pointer; }
+.lv-slide { touch-action:pan-y; }
+.live-board-rows { }
+
+/* NFL scoreboard: live games first, then finished, then kickoffs — scrolls on its own so
+   it can't push the play feed off the screen. */
+.lv-nfl { max-height:148px; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  overscroll-behavior-y:contain; }
+.lv-g { display:grid; grid-template-columns:34px 44px 12px 34px 44px 1fr; gap:0 4px;
+  align-items:baseline; padding:4px 9px; cursor:pointer; border-top:1px solid var(--border); }
+.lv-g:first-child { border-top:0; }
+.lv-g.on { background:rgba(232,74,106,.07); }
+.lv-g.sel { background:rgba(232,200,74,.12); box-shadow:inset 3px 0 0 var(--accent); }
+.lv-g:active { background:rgba(255,255,255,.06); }
+.lv-tm { font-family:'DM Mono',monospace; font-size:.68rem; color:var(--muted); }
+.lv-tm.up { color:var(--text); font-weight:600; }
+.lv-g b { font-family:'DM Mono',monospace; font-size:.86rem; color:var(--text); text-align:right; }
+.lv-g b.up { color:var(--green); }
+.lv-at { font-family:'DM Mono',monospace; font-size:.55rem; color:var(--muted); text-align:center; }
+.lv-when { font-family:'DM Mono',monospace; font-size:.58rem; color:var(--muted);
+  text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lv-when.on { color:var(--danger); }
+
+/* Top fantasy scorers in the selected game. */
+.lv-tp { display:grid; grid-template-columns:24px minmax(0,1fr) auto auto; gap:0 7px;
+  align-items:baseline; padding:4px 9px; border-top:1px solid var(--border); }
+.lv-tp:first-child { border-top:0; }
+.lv-tp-pos { font-family:'DM Mono',monospace; font-size:.55rem; color:var(--muted); }
+.lv-tp-name { min-width:0; font-size:.78rem; font-weight:600;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lv-tp .lv-own { font-size:.6rem; color:var(--muted); white-space:nowrap; }
+.lv-tp .lv-own.me { color:var(--accent); }
+.lv-tp b { font-family:'DM Mono',monospace; font-size:.84rem; color:var(--green);
+  min-width:38px; text-align:right; }
+
 .live-cap { display:flex; align-items:center; gap:5px; flex-wrap:wrap; line-height:1.2;
   padding:4px 9px; border-top:1px solid var(--border); background:rgba(255,255,255,.02);
   font-family:'DM Mono',monospace; font-size:.58rem; color:var(--muted); }
@@ -1599,6 +1643,7 @@ function freshState() {
     draftHistYear:null,
     playerSearch:'',
     live:{ plays:{}, sl:null, starters:null, today:null, todayCut:null, view:'', sig:'', filter:'all', err:null, slErr:null,
+           pane:'matchups', game:'',
            timer:null, lastAt:0, loading:false,
            startersOnly:(function(){ try { return localStorage.getItem('ff.liveStarters') === '1'; } catch(e) { return false; } })() },
     // Trade builder: does tapping a player add it to the deal, or open its card?
@@ -6058,6 +6103,7 @@ async function loadScores(week) {
     ((s.nflState && s.nflState.season) || (s.league && s.league.season)) +
     '",season_type:"regular",week:' + week + '){game_id status metadata}}');
   const byTeam = {};
+  const games = [];
   ((r && r.data && r.data.scores) || []).forEach(g => {
     const md = g.metadata || {};
     const q = Number(md.quarter_num || 0);
@@ -6072,10 +6118,24 @@ async function loadScores(week) {
       home: md.home_team, away: md.away_team, kickoff: md.date_time,
       homeScore: ['1','2','3','4'].reduce((t,n)=>t+(Number(md['home_score_quarter'+n])||0),0) + (Number(md.home_score_overtime)||0),
       awayScore: ['1','2','3','4'].reduce((t,n)=>t+(Number(md['away_score_quarter'+n])||0),0) + (Number(md.away_score_overtime)||0) };
+    info.id = String(g.game_id || '');
     if (md.home_team) byTeam[md.home_team] = info;
     if (md.away_team) byTeam[md.away_team] = info;
+    if (info.id) games.push(info);
   });
-  if (s === state) s.gameState = { week: String(week), byTeam: byTeam };
+  /* Sorted the way the NFL scores pane shows them: games in progress first, then finished,
+     then the ones yet to kick off in kickoff order. game_id is the same id the play feed
+     uses, so selecting a game here can filter the feed directly. */
+  const RANK = { in_game: 0, complete: 1 };
+  games.sort((a, b) => {
+    const ra = RANK[a.status] == null ? 2 : RANK[a.status];
+    const rb = RANK[b.status] == null ? 2 : RANK[b.status];
+    if (ra !== rb) return ra - rb;
+    if (ra === 2) return Date.parse(a.kickoff || 0) - Date.parse(b.kickoff || 0);
+    if (ra === 0) return a.left - b.left;                       // closest to finishing first
+    return Date.parse(b.kickoff || 0) - Date.parse(a.kickoff || 0);
+  });
+  if (s === state) s.gameState = { week: String(week), byTeam: byTeam, games: games };
   return s.gameState;
 }
 
@@ -6552,6 +6612,122 @@ function livePointsFor(pid, fallback) {
   return (fallback != null && fallback > t) ? fallback : t;
 }
 
+/* ---------- Live: the swipeable board ----------
+   The top of the Live tab is two pages: your league's matchups, and the NFL scoreboard.
+   Swipe either way to switch. Picking a game on the scoreboard filters the play feed to
+   that game and turns the first page into the game's top fantasy scorers; picking it
+   again clears. game_id ties the two feeds together — the scores query and the plays
+   query use the same ids. */
+function liveSetPane(p) {
+  state.live.pane = (p === 'nfl') ? 'nfl' : 'matchups';
+  state.live.sig = '';
+  livePaint();
+}
+function liveSwipe(dir) { liveSetPane(state.live.pane === 'nfl' ? 'matchups' : 'nfl'); }
+function liveSetGame(id) {
+  const L = state.live;
+  L.game = (L.game === String(id)) ? '' : String(id);
+  L.sig = '';
+  livePaint();
+}
+
+function liveGames() { return (state.gameState && state.gameState.games) || []; }
+function liveGameById(id) { return liveGames().find(g => g.id === String(id)) || null; }
+
+// Actual fantasy points this week, for anyone — rostered or not — under league scoring.
+function liveWeekPoints(pid) {
+  const L = state.live;
+  const base = (L.today && L.today[pid] != null)
+    ? L.today[pid]
+    : livePlayPoints(((state.weekStats || {}).byId || {})[pid] || {});
+  return livePointsFor(pid, base) || 0;
+}
+
+const LIVE_TOP_POS = { QB:1, RB:1, WR:1, TE:1, DEF:1 };
+
+// Who scored most in one game. Kickers stay out, as they do everywhere else here.
+function liveTopScorers(game, n) {
+  const seen = {}, out = [];
+  const consider = pid => {
+    pid = String(pid);
+    if (seen[pid]) return;
+    const pl = state.players[pid];
+    if (!pl || !LIVE_TOP_POS[pl.position]) return;
+    if (pl.team !== game.home && pl.team !== game.away) return;
+    seen[pid] = 1;
+    const pts = liveWeekPoints(pid);
+    if (pts) out.push({ pid: pid, pts: pts });
+  };
+  Object.keys(((state.weekStats || {}).byId) || {}).forEach(consider);
+  Object.keys(state.live.today || {}).forEach(consider);
+  out.sort((a, b) => b.pts - a.pts);
+  return out.slice(0, n || 8);
+}
+
+function liveGameLabel(g) {
+  if (g.status === 'complete') return 'Final';
+  if (g.status === 'in_game') {
+    const q = String(g.q || '');
+    return (/^\d+$/.test(q) ? 'Q' + q : q) + ' ' + (g.clock || '');
+  }
+  if (!g.kickoff) return 'Scheduled';
+  const d = new Date(g.kickoff);
+  return d.toLocaleDateString(undefined, { weekday:'short' }) + ' ' +
+         d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+}
+
+function liveNflBoardHtml() {
+  const games = liveGames();
+  const L = state.live;
+  if (!games.length) return `<div class="lv-nfl"><div class="empty">No NFL games for this week yet.</div></div>`;
+  const side = (abbr, score, win, show) => `<span class="lv-tm ${win ? 'up' : ''}">${escHtml(abbr || '??')}</span>
+      <b class="${win ? 'up' : ''}">${show ? score : ''}</b>`;
+  return `<div class="lv-nfl">${games.map(g => {
+    const show = g.status !== 'pre_game';
+    const aw = (g.awayScore || 0), hm = (g.homeScore || 0);
+    return `<div class="lv-g ${g.status === 'in_game' ? 'on' : ''} ${L.game === g.id ? 'sel' : ''}"
+        onclick="liveSetGame('${g.id}')">
+      ${side(g.away, aw, show && aw > hm, show)}
+      <span class="lv-at">@</span>
+      ${side(g.home, hm, show && hm > aw, show)}
+      <span class="lv-when ${g.status === 'in_game' ? 'on' : ''}">${escHtml(liveGameLabel(g))}</span>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function liveTopScorersHtml() {
+  const g = liveGameById(state.live.game);
+  if (!g) return '';
+  const top = liveTopScorers(g, 10);
+  const mine = String(myRosterId() || '');
+  const own = (state.live.starters || {});
+  return `<div class="lv-nfl lv-top">
+    ${top.length ? top.map(x => {
+      const pl = state.players[x.pid] || {};
+      const rid = ownerOfPlayer(x.pid);
+      const cls = rid && String(rid) === mine ? 'me' : '';
+      return `<div class="lv-tp">
+        <span class="lv-tp-pos">${escHtml(pl.position || (pl.team ? 'DEF' : ''))}</span>
+        <span class="lv-tp-name">${pLink(x.pid)}</span>
+        <span class="lv-own ${cls}">${rid ? escHtml(teamName(rid)) : 'free agent'}${
+          own[x.pid] ? ' <span class="live-slot start">START</span>' : ''}</span>
+        <b>${x.pts.toFixed(1)}</b>
+      </div>`;
+    }).join('') : '<div class="empty">No fantasy points in this game yet.</div>'}
+  </div>`;
+}
+
+// Which roster holds a player, if any.
+function ownerOfPlayer(pid) {
+  pid = String(pid);
+  if (!state.rosterOfPid) {
+    const map = {};
+    state.rosters.forEach(r => (r.players || []).forEach(x => map[String(x)] = String(r.roster_id)));
+    state.rosterOfPid = map;
+  }
+  return state.rosterOfPid[pid] || null;
+}
+
 function liveToggleStarters() {
   const L = state.live;
   L.startersOnly = !L.startersOnly;
@@ -6623,7 +6799,13 @@ function livePaint() {
   const startMap = L.starters || {};
   const isStarter = p => !!(p.owner && startMap[p.pid] === String(p.owner));
 
-  const all = Object.keys(L.plays).map(k => L.plays[k]).sort((a, b) => b.ts - a.ts);
+  /* A selected game narrows everything below it, so apply it before the chip counts —
+     otherwise the counts would describe plays the filter has already removed. */
+  const sel = L.game ? liveGameById(L.game) : null;
+  if (L.game && !sel) L.game = '';
+  const all = Object.keys(L.plays).map(k => L.plays[k])
+    .filter(e => !L.game || e.game === L.game)
+    .sort((a, b) => b.ts - a.ts);
   const owners = e => e.players.filter(p => p.owner).map(p => String(p.owner));
   const keep = e => {
     if (L.filter === 'all') return true;
@@ -6669,7 +6851,7 @@ function livePaint() {
         <b class="${win ? 'up' : ''}">${(r.points || 0).toFixed(1)}</b>
         <span class="lm-p">${pj ? '→' + pj.toFixed(1) : ''}</span>`;
     };
-    scoreLine = `<div class="live-board">
+    const page1 = L.game ? liveTopScorersHtml() : `<div class="live-board-rows">
       ${pairs.map(p => {
         const lead = p.b ? (p.a.points || 0) - (p.b.points || 0) : 0;
         const isMine = mineRid && (String(p.a.roster_id) === mineRid ||
@@ -6680,10 +6862,25 @@ function livePaint() {
           <span class="lm-vs">vs</span>
           ${p.b ? side(p.b, lead < 0) : '<span class="lm-n"></span><b></b><span class="lm-p"></span>'}
         </div>`;
-      }).join('')}
+      }).join('')}</div>`;
+
+    const onNfl = L.pane === 'nfl';
+    const cap = sel
+      ? `${escHtml(sel.away || '')} @ ${escHtml(sel.home || '')} · ${escHtml(liveGameLabel(sel))} · feed and top scorers filtered · tap the game again to clear`
+      : (onNfl ? `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · tap a game to filter the feed`
+               : `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row`);
+
+    scoreLine = `<div class="live-board" id="liveBoard">
+      <div class="lv-tabs">
+        <button class="lv-tab ${onNfl ? '' : 'on'}" onclick="liveSetPane('matchups')">${
+          L.game ? 'Top scorers' : 'Matchups'}</button>
+        <button class="lv-tab ${onNfl ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
+        ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
+      </div>
+      <div class="lv-slide">${onNfl ? liveNflBoardHtml() : page1}</div>
       <div class="live-cap">
         <span class="live-dot ${nLive ? 'on' : ''}"></span>
-        <span>wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row</span>
+        <span>${cap}</span>
         <span class="live-upd">${escHtml(stamp)} · ${LIVE_POLL_MS / 1000}s</span>
         ${L.err ? `<span class="live-diag">feed error: ${escHtml(L.err)}</span>` : ''}
       </div>
@@ -6756,7 +6953,7 @@ function livePaint() {
      when it has, pin the row you were looking at to the same place on screen. */
   /* scoreLine is already built, and it carries every total and projected final on screen,
      so hashing it catches a projection that moved without the score changing. */
-  const sig = [L.filter, L.startersOnly, shown.length, (shown[0] || {}).id,
+  const sig = [L.filter, L.startersOnly, L.pane, L.game, shown.length, (shown[0] || {}).id,
                scoreLine.length, scoreLine, L.err].join('|');
   if (sig === L.sig && el.childElementCount) return;
   L.sig = sig;
@@ -6773,13 +6970,36 @@ function livePaint() {
   el.innerHTML = html;
 
   if (anchorId) {
-    const sel = '.live-row[data-id="' + anchorId.replace(/["\\]/g, '\\$&') + '"]';
-    const nr = el.querySelector(sel);
+    const anchorSel = '.live-row[data-id="' + anchorId.replace(/["\\]/g, '\\$&') + '"]';
+    const nr = el.querySelector(anchorSel);
     if (nr) {
       const delta = nr.getBoundingClientRect().top - anchorTop;
       if (Math.abs(delta) > 1) window.scrollBy(0, delta);
     }
   }
+
+  liveBindSwipe();
+}
+
+/* Swipe the board between the two pages. Only a clearly horizontal drag counts, so
+   scrolling the page (or the scoreboard list) never flips it by accident. */
+function liveBindSwipe() {
+  const board = document.getElementById('liveBoard');
+  if (!board || board.dataset.swipe) return;
+  board.dataset.swipe = '1';
+  let x0 = 0, y0 = 0, tracking = false;
+  board.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; tracking = true;
+  }, { passive: true });
+  board.addEventListener('touchend', e => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.6) liveSwipe(dx < 0 ? 'left' : 'right');
+  }, { passive: true });
 }
 
 function renderPlayers() {
