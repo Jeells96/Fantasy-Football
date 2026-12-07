@@ -6520,20 +6520,33 @@ function liveIngestPlays(raw) {
 
     /* play_stats carries the wrong yardage on a small number of plays — checked against
        players with a single carry, the description and metadata.yards_gained were right
-       16 times out of 16 while play_stats was right 14. So take the yardage from the
-       description (falling back to yards_gained) and correct the stat line before scoring
-       it, otherwise an "8 Yd run" is shown as 7 yards and scored 0.70 instead of 0.80. */
+       16 times out of 16 while play_stats was right 14 — and on some plays it leaves the
+       yardage out altogether. Max Hurleman's 31-yard catch arrived as {rec, rec_tgt,
+       rec_fd, rec_0_4} with no rec_yd at all, and Rudolph's line had no pass_yd, so the
+       catch scored 1.00 for the reception alone instead of 4.10.
+
+       So take the yardage from the description (falling back to yards_gained) and SET it
+       on whichever line belongs to the player who gained it — passer, receiver or rusher,
+       told apart by the keys they do have. Setting rather than only correcting is the
+       point: the missing case was the broken one. The bogus distance bucket it came with
+       (rec_0_4 on a 31-yard play) is left alone; this league scores no bucket keys. */
     const ym = String(desc).match(/(-?\d+)\s*Yd\b/i);
     const authYd = ym ? Number(ym[1])
                       : (md.yards_gained != null ? Number(md.yards_gained) : null);
     const kind = String(md.play_type || '');
+    const isRush = kind.indexOf('rush') === 0;
+    // Only a completed pass moves yardage; an incompletion or a pick must not.
+    const isCatch = kind.indexOf('pass_complete') === 0;
     const fixYards = st => {
       if (authYd == null || !st) return st;
       const out = Object.assign({}, st);
-      if (kind.indexOf('rush') === 0 && out.rush_yd != null) out.rush_yd = authYd;
-      if (kind.indexOf('pass') === 0) {
-        if (out.rec_yd != null) out.rec_yd = authYd;
-        if (out.pass_yd != null) out.pass_yd = authYd;
+      const rusher   = out.rush_att != null || out.rush_yd != null;
+      const receiver = out.rec != null || out.rec_yd != null;
+      const passer   = out.pass_cmp != null || out.pass_att != null || out.pass_yd != null;
+      if (isRush && rusher) out.rush_yd = authYd;
+      if (isCatch) {
+        if (receiver) out.rec_yd = authYd;
+        if (passer) out.pass_yd = authYd;
       }
       return out;
     };
