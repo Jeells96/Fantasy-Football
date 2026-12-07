@@ -6484,6 +6484,23 @@ async function openMatchup(rosterId) {
   }
 }
 
+/* The card repaints every ten seconds while it's open, which rebuilds its HTML and so
+   resets any <details> to whatever the markup says. That made collapsing the best-possible
+   section last only until the next poll — it sprang back open on its own. Remember the
+   choice instead, and keep it across visits. */
+function mcBestOpen() {
+  if (state.mcBest == null) {
+    let v = null;
+    try { v = localStorage.getItem('ff.mcBest'); } catch (e) {}
+    state.mcBest = v === null ? true : v === '1';
+  }
+  return state.mcBest;
+}
+function mcSetBestOpen(on) {
+  state.mcBest = !!on;
+  try { localStorage.setItem('ff.mcBest', state.mcBest ? '1' : '0'); } catch (e) {}
+}
+
 /* One team's best possible lineup for one week, with what it actually scored. Shared by
    the matchup card and the draft board, so the two can't describe points possible
    differently. */
@@ -6589,7 +6606,7 @@ function matchupCardHtml(rosterId, wk) {
   const bestBlock = m => m ? bestLineupBlockHtml(m, teamName(m.roster_id)) : '<div class="mc-team"></div>';
 
   return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
-    <details class="lr-cat mc-bestwrap" open>
+    <details class="lr-cat mc-bestwrap"${mcBestOpen() ? ' open' : ''} ontoggle="mcSetBestOpen(this.open)">
       <summary class="lr-cat-sum">
         <span class="lr-cat-title">Best possible lineup</span>
         <span class="lr-cat-lead">what week ${wk} allowed</span>
