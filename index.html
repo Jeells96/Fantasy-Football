@@ -1203,6 +1203,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-when span { display:block; font-size:.62rem; color:var(--muted); line-height:1.2; }
 .live-when i { display:block; font-style:normal; font-size:.52rem; color:var(--muted);
   opacity:.8; line-height:1.2; white-space:nowrap; }
+.live-when i.live-spot.rz { color:var(--danger); opacity:1; }
+.live-row.old .live-when i.live-spot.rz { color:#8f3045; }
 
 /* Plays from the latest poll keep their full colour; everything already seen is restated
    in darker shades of the same palette. A flat opacity fade wasn't a big enough
@@ -2895,6 +2897,12 @@ function parseCsv(text) {
   return rows;
 }
 
+/* Search shouldn't care about punctuation: "Cj stroud" has to find "C.J. Stroud". Strip
+   everything but letters and digits from both the query and the name, which also collapses
+   spaces, so "cjstroud" matches. Unlike ktcNameKey this keeps suffixes — otherwise typing
+   "jr" would reduce to an empty query and match the whole league. */
+function searchKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
 function ktcNameKey(name) {
   return String(name || '').toLowerCase()
     .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '')
@@ -4469,10 +4477,10 @@ function tradeBuilderHtml() {
       ${viewing ? '<span class="tb-meta">Picks still add.</span>' : ''}
     </div>`;
 
-  const q = (tb.search || '').trim().toLowerCase();
+  const q = searchKey(tb.search);
   if (q.length >= 2) {
     const matches = Object.keys(state.players)
-      .filter(pid => { const p = state.players[pid]; return p && ['QB','RB','WR','TE'].indexOf(p.position) !== -1 && String(p.full_name||'').toLowerCase().indexOf(q) !== -1; })
+      .filter(pid => { const p = state.players[pid]; return p && ['QB','RB','WR','TE'].indexOf(p.position) !== -1 && searchKey(p.full_name).indexOf(q) !== -1; })
       .sort((a,b) => M.dynValue(b) - M.dynValue(a)).slice(0, 20);
     html += `<div class="tb-search-results">` +
       (matches.length ? matches.map(pid => tbCardHtml(pid, ownerOfPlayer(pid), M, tbHasPlayer(pid), true)).join('') : '<div class="tb-meta">No matches.</div>') +
@@ -6780,6 +6788,8 @@ function liveIngestPlays(raw) {
         : '',
       down: md.down == null ? null : Number(md.down),
       dist: md.distance == null ? null : Number(md.distance),
+      yl: md.yard_line == null ? null : Number(md.yard_line),
+      terr: md.yard_line_territory || '',
       score: score,
       scoring: !!md.is_scoring_play,
       // Plays that arrive together share a batch number; the newest batch is the one
@@ -6878,11 +6888,11 @@ function liveSearchSet(v) {
 }
 // Does this play involve anyone whose name matches what's typed?
 function liveMatchesSearch(e) {
-  const q = (state.live.search || '').trim().toLowerCase();
+  const q = searchKey(state.live.search);
   if (!q) return true;
   return e.players.some(p => {
     const pl = state.players[String(p.pid)] || {};
-    return String(pl.full_name || '').toLowerCase().indexOf(q) !== -1;
+    return searchKey(pl.full_name).indexOf(q) !== -1;
   });
 }
 
@@ -7293,13 +7303,20 @@ function livePaint() {
       const dd = (e.down && e.dist != null)
         ? (['', '1st', '2nd', '3rd', '4th'][e.down] || e.down + '') + ' & ' + (e.dist === 0 ? 'goal' : e.dist)
         : '';
+      /* Where the ball was. Sleeper gives the yard line and whose half it's on, so the
+         spot reads the way it's called: OWN 38 in your own half, OPP 42 in theirs — and
+         inside the opponent's 20 it's the red zone, so it's shown in red. */
+      const ownHalf = e.terr && e.team && e.terr === e.team;
+      const spot = e.yl == null ? '' : ((ownHalf ? 'OWN ' : 'OPP ') + e.yl);
+      const redZone = !!spot && !ownHalf && e.yl <= 20;
       const where = e.score
         ? `${escHtml(e.team)} ${e.score.t}-${e.score.o} ${escHtml(e.opp)}`
         : `${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''}`;
       return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''} ${
           e.batch === L.batch ? 'new' : 'old'}" data-id="${escHtml(e.id)}">
         <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span>${
-          dd ? `<i>${escHtml(dd)}</i>` : ''}</div>
+          dd ? `<i>${escHtml(dd)}</i>` : ''}${
+          spot ? `<i class="live-spot${redZone ? ' rz' : ''}">${escHtml(spot)}</i>` : ''}</div>
         <div class="live-main">
           <div class="live-text">${escHtml(e.desc)}<span class="live-where">${where} · ${escHtml(ago(e.ts).replace(' ago', ''))}</span></div>
           ${rows}
@@ -7524,7 +7541,7 @@ function renderPlayerResults() {
   if (!box) return;
   const o = plState();
 
-  const q = String(state.playerSearch || '').trim().toLowerCase();
+  const q = searchKey(state.playerSearch);
   /* The pool is always listed — this is a browser now, not just a search box. The
      trending list is a waiver aid, so it steps aside as soon as you're searching or
      have narrowed the pool. */
@@ -7541,7 +7558,7 @@ function renderPlayerResults() {
       if (!p || ['QB','RB','WR','TE'].indexOf(p.position) === -1) return false;
       if (o.pos === 'FLEX') { if (!PL_FLEX[p.position]) return false; }
       else if (o.pos !== 'ALL' && p.position !== o.pos) return false;
-      if (q && String(p.full_name || '').toLowerCase().indexOf(q) === -1) return false;
+      if (q && searchKey(p.full_name).indexOf(q) === -1) return false;
       const owned = !!ownerOfPlayer(pid);
       if (o.avail === 'rostered' && !owned) return false;
       if (o.avail === 'free' && owned) return false;
