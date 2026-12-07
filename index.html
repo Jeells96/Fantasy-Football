@@ -1169,12 +1169,45 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-filters .seg-btn { padding:6px 5px; font-size:.6rem; letter-spacing:.3px; text-align:center; }
 .live-filters .seg-btn .tb-meta { font-size:.55rem; letter-spacing:0; }
 .live-starters .tb-meta { font-size:.58rem; }
+/* Players browser: filter rows, the week picker, and the result rows. */
+.pl-filters { margin-top:0; margin-bottom:6px; gap:2px; }
+.pl-filters .seg-btn { padding:6px 8px; font-size:.6rem; letter-spacing:.3px; text-align:center; }
+.pl-weeks { background:var(--card); border:1px solid var(--border); border-radius:10px;
+  padding:8px 10px; margin-bottom:8px; }
+.pl-weeks-head { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+.pl-weeks-head .seg-btn { flex:0 0 auto; border:1px solid var(--border); border-radius:7px;
+  padding:3px 9px; font-size:.58rem; }
+.pl-weeks-grid { display:grid; grid-template-columns:repeat(9, 1fr); gap:4px; }
+.pl-wk { display:flex; align-items:center; justify-content:center; cursor:pointer;
+  border:1px solid var(--border); border-radius:6px; padding:4px 0;
+  font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted); }
+.pl-wk.on { border-color:var(--accent); color:var(--accent); background:rgba(232,200,74,.1); }
+.pl-wk input { display:none; }
+.pl-note { margin:0 0 8px 2px; }
+.pl-main { min-width:0; }
+.pl-name { cursor:pointer; }
+.pl-meta { display:block; }
+.pl-free { color:var(--muted); }
+.live-find { flex:0 0 auto; display:flex; align-items:center; justify-content:center; padding:5px 8px; }
+.live-find svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2.2;
+  stroke-linecap:round; }
+.live-search { display:flex; align-items:center; gap:6px; margin:0 0 6px; }
+.live-search input { flex:1 1 auto; min-width:0; padding:6px 9px; font-size:.8rem; }
+.live-search .seg-btn { flex:0 0 auto; border:1px solid var(--border); border-radius:8px;
+  padding:6px 10px; font-size:.6rem; }
 .live-row { display:flex; gap:8px; padding:6px 9px; background:var(--card);
   border:1px solid var(--border); border-radius:9px; }
 .live-row.hot { border-color:rgba(232,200,74,.5); background:rgba(232,200,74,.06); }
-.live-when { flex:none; width:34px; text-align:center; font-family:'DM Mono',monospace; }
+.live-when { flex:none; width:42px; text-align:center; font-family:'DM Mono',monospace; }
 .live-when b { display:block; font-size:.72rem; color:var(--accent); line-height:1.25; }
-.live-when span { font-size:.62rem; color:var(--muted); }
+.live-when span { display:block; font-size:.62rem; color:var(--muted); line-height:1.2; }
+.live-when i { display:block; font-style:normal; font-size:.52rem; color:var(--muted);
+  opacity:.8; line-height:1.2; white-space:nowrap; }
+
+/* Plays that arrived in the latest poll stay at full strength; everything older is
+   dimmed a little, so a new batch stands out without the list changing shape. */
+.live-row.old { opacity:.62; }
+.live-row.old.hot { opacity:.76; }
 .live-main { min-width:0; flex:1; }
 .live-text { font-size:.82rem; line-height:1.3; overflow-wrap:anywhere; }
 .live-where { font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted);
@@ -1185,7 +1218,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .live-row.td { border-left:3px solid var(--green); }
 .live-pl { margin-top:2px; padding-top:2px; border-top:1px solid rgba(255,255,255,.05); }
 .live-pl-top { display:flex; align-items:baseline; gap:6px; line-height:1.25; }
-.live-pl-sub { font-size:.66rem; line-height:1.3; overflow-wrap:anywhere; }
+.live-pl-sub { font-size:.61rem; line-height:1.28; overflow-wrap:anywhere; }
 .live-plname { font-size:.78rem; font-weight:600; min-width:0;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .live-pl-top .live-own { margin-left:auto; flex:none; }
@@ -6456,6 +6489,8 @@ async function liveFetchPlays() {
 // Fold the raw plays into feed entries, skipping anything with no fantasy meaning.
 function liveIngestPlays(raw) {
   const L = state.live;
+  if (L.batchNext == null) { L.batchNext = 1; L.batch = 0; }
+  let added = 0;
   raw.forEach(p => {
     const md = p.metadata || {};
     const desc = md.fantasy_description;
@@ -6493,36 +6528,55 @@ function liveIngestPlays(raw) {
       const pts = livePlayPoints(st);
       const line = liveStatLine(st);
       if (!pts && !line) return;
-      players.push({ pid: pid, pts: pts, line: line, owner: ownerOfPlayer(pid) });
+      players.push({ pid: pid, pts: pts, line: line, stats: st, owner: ownerOfPlayer(pid) });
     });
     if (!players.length) {
       // No stats attached — recover who was involved from the description itself.
       liveNamesFromDesc(desc).forEach(nm => {
         const pid = liveNamePid(nm, md.team);
         if (pid && !players.some(x => x.pid === pid)) {
-          players.push({ pid: pid, pts: null, line: '', owner: ownerOfPlayer(pid) });
+          players.push({ pid: pid, pts: null, line: '', stats: null, owner: ownerOfPlayer(pid) });
         }
       });
     }
     if (!players.length) return;
     players.sort((a, b) => Math.abs(b.pts || 0) - Math.abs(a.pts || 0));
 
+    /* Everything the row needs about the situation: the down and distance the play was
+       run on, and the score at that moment. home_points/away_points are keyed to the
+       game's home and away sides, so map them onto this play's team and opponent. */
+    const g = state.gameState && (state.gameState.byTeam || {})[md.team];
+    const teamIsHome = g && g.home === md.team;
+    const hp = md.home_points, ap = md.away_points;
+    const score = (hp == null || ap == null) ? null
+      : (teamIsHome ? { t: hp, o: ap } : { t: ap, o: hp });
+
+    const fresh = !L.plays[id];
     L.plays[id] = {
       id: id, ts: ts, desc: desc, game: String(p.game_id || ''),
       q: md.quarter_name || '', team: md.team || '', opp: md.opponent || '',
       clock: (md.time_remaining_minutes != null)
         ? md.time_remaining_minutes + ':' + String(md.time_remaining_seconds == null ? 0 : md.time_remaining_seconds).padStart(2, '0')
         : '',
+      down: md.down == null ? null : Number(md.down),
+      dist: md.distance == null ? null : Number(md.distance),
+      score: score,
       scoring: !!md.is_scoring_play,
+      // Plays that arrive together share a batch number; the newest batch is the one
+      // shown at full strength, so what just landed is obvious at a glance.
+      batch: fresh ? (L.batchNext || 1) : (L.plays[id] ? L.plays[id].batch : (L.batchNext || 1)),
       players: players
     };
+    if (fresh) added++;
   });
+
+  if (added) { L.batch = L.batchNext || 1; L.batchNext = L.batch + 1; }
 
   // Keep the feed bounded over a long slate.
   const keys = Object.keys(L.plays);
-  if (keys.length > 600) {
+  if (keys.length > 2500) {
     keys.map(k => L.plays[k]).sort((a, b) => a.ts - b.ts)
-      .slice(0, keys.length - 600).forEach(e => { delete L.plays[e.id]; });
+      .slice(0, keys.length - 2500).forEach(e => { delete L.plays[e.id]; });
   }
 }
 
@@ -6584,6 +6638,92 @@ async function liveTick() {
 }
 
 function liveSetFilter(f) { state.live.filter = f; state.live.sig = ''; livePaint(); }
+
+/* Search one player and see only the plays they were in. Kept separate from the filter
+   chips so it stacks with them rather than replacing whichever one you had set. */
+function liveSearchOpen(on) {
+  state.live.searchOn = !!on;
+  if (!on) state.live.search = '';
+  state.live.sig = '';
+  livePaint();
+  if (on) { const i = document.getElementById('liveSearch'); if (i) i.focus(); }
+}
+function liveSearchSet(v) {
+  state.live.search = String(v || '');
+  state.live.sig = '';
+  const at = document.activeElement === document.getElementById('liveSearch');
+  livePaint();
+  if (at) { const i = document.getElementById('liveSearch');
+            if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+}
+// Does this play involve anyone whose name matches what's typed?
+function liveMatchesSearch(e) {
+  const q = (state.live.search || '').trim().toLowerCase();
+  if (!q) return true;
+  return e.players.some(p => {
+    const pl = state.players[String(p.pid)] || {};
+    return String(pl.full_name || '').toLowerCase().indexOf(q) !== -1;
+  });
+}
+
+/* ---------- a player's day, as of right now ----------
+   Two sources describe the same day. The weekly stats endpoint is authoritative and
+   covers EVERY player, rostered or not — which players_points does not, and which is why
+   free agents had no day total. But it trails the play feed by up to a minute, so a total
+   could sit behind a play you were looking at.
+
+   An earlier attempt anchored on "when did this player's stat line last move" and added
+   the plays after it. That was wrong on the first poll: with no history, every anchor was
+   stamped at load time, so a catch that had already happened but wasn't in the stats yet
+   stayed invisible. DK Metcalf showed 17 rec yd on a row reporting his 21-yard catch.
+
+   So compare the two whole lines and show whichever is further along, measured in points
+   under this league's scoring. The feed pulls ahead the instant a play lands; the stats
+   line takes over again once Sleeper absorbs it, and also whenever the feed is the poorer
+   record (it carries no stats for a reversed play, and holds only the recent slate). One
+   source is used whole, so the line is always internally consistent. */
+function liveFeedIndex() {
+  const L = state.live;
+  if (L.feedIdx && L.feedIdxBatch === L.batch) return L.feedIdx;
+  const idx = {};
+  Object.keys(L.plays).forEach(k => {
+    (L.plays[k].players || []).forEach(pp => {
+      if (!pp.stats) return;
+      const cur = idx[pp.pid] || (idx[pp.pid] = {});
+      Object.keys(pp.stats).forEach(sk => {
+        cur[sk] = (Number(cur[sk]) || 0) + Number(pp.stats[sk] || 0);
+      });
+    });
+  });
+  L.feedIdx = idx;
+  L.feedIdxBatch = L.batch;
+  return idx;
+}
+
+function liveDayStats(pid) {
+  pid = String(pid);
+  const W = (((state.weekStats || {}).byId) || {})[pid] || null;
+  const F = liveFeedIndex()[pid] || null;
+  if (!W) return F;
+  if (!F) return W;
+  return livePlayPoints(F) > livePlayPoints(W) + 0.001 ? F : W;
+}
+
+/* What that day is worth. Stats times this league's scoring reproduces Sleeper's own
+   players_points exactly for offensive players — checked against a full week, 263 of 265
+   agreed — but NOT for team defences, whose scoring is bracketed by points allowed. So
+   defences keep using the official figure. */
+function liveDayPoints(pid) {
+  const pos = (state.players[String(pid)] || {}).position;
+  if (pos && pos !== 'DEF') {
+    const st = liveDayStats(pid);
+    if (st) return Math.round(livePlayPoints(st) * 100) / 100;
+  }
+  const t = liveTodayTotal(pid);
+  if (t != null) return t;
+  const off = state.live.today ? state.live.today[pid] : null;
+  return off == null ? null : off;
+}
 
 // Official total, plus any of this player's plays Sleeper hasn't folded in yet.
 function liveTodayTotal(pid) {
@@ -6825,7 +6965,7 @@ function livePaint() {
   // "Starters only" drops plays no starter was involved in. A play that is kept is shown
   // whole — if your started QB threw to someone's benched WR, both lines stay.
   const hasStarter = e => e.players.some(isStarter);
-  const shown = all.filter(e => keep(e) && (!L.startersOnly || hasStarter(e))).slice(0, 120);
+  const shown = all.filter(e => keep(e) && liveMatchesSearch(e) && (!L.startersOnly || hasStarter(e))).slice(0, 120);
   const benchHidden = L.startersOnly
     ? all.filter(keep).length - all.filter(e => keep(e) && hasStarter(e)).length : 0;
   const tab = (id, label) => `<button class="seg-btn ${L.filter === id ? 'active' : ''}"
@@ -6912,10 +7052,11 @@ function livePaint() {
         const slot = !p.owner ? '' : (isStarter(p)
           ? '<span class="live-slot start">START</span>'
           : '<span class="live-slot bench">BENCH</span>');
-        const tt = liveTodayTotal(p.pid);
-        /* Two tight lines per player rather than one wrapping block: who and what it was
-           worth on top, the stat line and day total beneath. Same information, half the
-           height, which is what lets four matchups and five plays share one screen. */
+        const tt = liveDayPoints(p.pid);
+        /* Two tight lines per player: who and what the play was worth on top; underneath,
+           the player's FULL line for the day and their running total. It used to repeat
+           the play you were already reading, which told you nothing you couldn't see. */
+        const dayLine = liveStatLine(liveDayStats(p.pid) || {}) || p.line;
         return `<div class="live-pl">
           <div class="live-pl-top">
             ${ptsTag(p.pts)}
@@ -6923,15 +7064,24 @@ function livePaint() {
             <span class="live-own ${cls}">${escHtml(own)}</span>
           </div>
           <div class="live-pl-sub tb-meta">${escHtml([pl.position, pl.team].filter(Boolean).join(' · '))}${
-            p.line ? ' · ' + escHtml(p.line) : ''}${
+            dayLine ? ' · ' + escHtml(dayLine) : ''}${
             tt == null ? '' : ' · <b class="live-day">' + tt.toFixed(1) + '</b> today'}</div>
         </div>`;
       }).join('');
-      return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''}" data-id="${escHtml(e.id)}">
-        <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span></div>
+      // Down and distance go under the clock, and the score at that moment sits beside
+      // the teams — both in space the row already had.
+      const dd = (e.down && e.dist != null)
+        ? (['', '1st', '2nd', '3rd', '4th'][e.down] || e.down + '') + ' & ' + (e.dist === 0 ? 'goal' : e.dist)
+        : '';
+      const where = e.score
+        ? `${escHtml(e.team)} ${e.score.t}-${e.score.o} ${escHtml(e.opp)}`
+        : `${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''}`;
+      return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''} ${
+          e.batch === L.batch ? 'new' : 'old'}" data-id="${escHtml(e.id)}">
+        <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span>${
+          dd ? `<i>${escHtml(dd)}</i>` : ''}</div>
         <div class="live-main">
-          <div class="live-text">${escHtml(e.desc)}<span class="live-where">${escHtml(e.team)}${
-            e.opp ? ' vs ' + escHtml(e.opp) : ''} · ${escHtml(ago(e.ts))}</span></div>
+          <div class="live-text">${escHtml(e.desc)}<span class="live-where">${where} · ${escHtml(ago(e.ts).replace(' ago', ''))}</span></div>
           ${rows}
         </div>
       </div>`;
@@ -6943,7 +7093,16 @@ function livePaint() {
     `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
        class="seg-btn live-starters ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()"
        title="${L.startersOnly ? 'Showing starters only' : 'Show starters only'}">${L.startersOnly ? '✓ ' : ''}Starters${
-       benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button></div>` +
+       benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button><button
+       class="seg-btn live-find ${L.searchOn ? 'active' : ''}" aria-label="Search for a player"
+       title="Show only one player's plays" onclick="liveSearchOpen(${L.searchOn ? 'false' : 'true'})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>` +
+    (L.searchOn ? `<div class="live-search">
+       <input id="liveSearch" class="settings-input" type="search" autocomplete="off"
+              placeholder="Player name…" value="${escHtml(L.search || '')}"
+              oninput="liveSearchSet(this.value)">
+       <button class="seg-btn" onclick="liveSearchOpen(false)">Clear</button>
+       ${(L.search || '').trim() ? `<span class="tb-meta">${shown.length} play${shown.length === 1 ? '' : 's'}</span>` : ''}
+     </div>` : '') +
     body +
     `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
 
@@ -6953,7 +7112,8 @@ function livePaint() {
      when it has, pin the row you were looking at to the same place on screen. */
   /* scoreLine is already built, and it carries every total and projected final on screen,
      so hashing it catches a projection that moved without the score changing. */
-  const sig = [L.filter, L.startersOnly, L.pane, L.game, shown.length, (shown[0] || {}).id,
+  const sig = [L.filter, L.startersOnly, L.pane, L.game, L.searchOn, L.search, L.batch,
+               shown.length, (shown[0] || {}).id,
                scoreLine.length, scoreLine, L.err].join('|');
   if (sig === L.sig && el.childElementCount) return;
   L.sig = sig;
@@ -7002,13 +7162,120 @@ function liveBindSwipe() {
   }, { passive: true });
 }
 
+/* ---------- Players: browse the whole pool ----------
+   Search still works as it did; on top of it the pool can be filtered by position and by
+   whether anyone owns the player, and sorted by dynasty value, by season points, or by
+   points per week over a chosen set of weeks. Season totals are one request. Per-week
+   scoring needs one request per week, so only the weeks actually ticked are fetched. */
+const PL_POS = ['ALL', 'QB', 'RB', 'WR', 'TE'];
+
+function plState() {
+  const s = state;
+  if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', sort:'value', weeks:null, weeksOpen:false };
+  return s.plOpts;
+}
+function plSet(k, v) {
+  const o = plState();
+  o[k] = v;
+  if (k === 'sort' && v === 'week' && !o.weeks) o.weeks = plAllWeeks();
+  renderPlayers();
+  if (o.sort === 'week') plEnsureWeeks();
+  if (o.sort === 'season') plEnsureSeason();
+}
+function plToggleWeeks() { plState().weeksOpen = !plState().weeksOpen; renderPlayers(); }
+function plAllWeeks() {
+  const n = Math.max(1, Math.min(MAX_WEEKS, currentNflWeek()));
+  return Array.from({ length: n }, (_, i) => i + 1);
+}
+function plToggleWeek(w) {
+  const o = plState();
+  w = Number(w);
+  const set = (o.weeks || plAllWeeks()).slice();
+  const i = set.indexOf(w);
+  if (i >= 0) set.splice(i, 1); else set.push(w);
+  o.weeks = set.sort((a, b) => a - b);
+  renderPlayers();
+  plEnsureWeeks();
+}
+function plSetWeeks(all) { plState().weeks = all ? plAllWeeks() : []; renderPlayers(); plEnsureWeeks(); }
+
+async function plEnsureSeason() {
+  const s = state;
+  if (s.seasonStats || s.seasonStatsLoading) return;
+  s.seasonStatsLoading = true;
+  const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+  try { s.seasonStats = await fetchJSON(API + '/stats/nfl/regular/' + season) || {}; }
+  catch (e) { s.seasonStats = {}; }
+  s.seasonStatsLoading = false;
+  if (viewActive('league', 'players')) renderPlayerResults();
+}
+
+async function plEnsureWeeks() {
+  const s = state;
+  const want = plState().weeks || [];
+  if (!s.weekAll) s.weekAll = {};
+  const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+  const missing = want.filter(w => s.weekAll[w] === undefined);
+  if (!missing.length) return;
+  missing.forEach(w => { s.weekAll[w] = null; });        // in flight
+  await Promise.all(missing.map(async w => {
+    try { s.weekAll[w] = await fetchJSON(API + '/stats/nfl/regular/' + season + '/' + w) || {}; }
+    catch (e) { s.weekAll[w] = {}; }
+  }));
+  if (viewActive('league', 'players')) renderPlayerResults();
+}
+
+// What a player scored, under this league's rules, for whichever basis is selected.
+function plScore(pid) {
+  const o = plState();
+  if (o.sort === 'season') {
+    const st = (state.seasonStats || {})[pid];
+    return st ? livePlayPoints(st) : null;
+  }
+  if (o.sort === 'week') {
+    const weeks = o.weeks || [];
+    let total = 0, n = 0, any = false;
+    weeks.forEach(w => {
+      const d = (state.weekAll || {})[w];
+      if (!d) return;                                     // not loaded yet
+      any = true;
+      const st = d[pid];
+      if (st && st.gp) { total += livePlayPoints(st); n++; }
+    });
+    if (!any) return null;
+    return n ? total / n : 0;
+  }
+  return null;
+}
+
 function renderPlayers() {
+  const o = plState();
+  const chip = (k, v, label) => `<button class="seg-btn ${o[k] === v ? 'active' : ''}"
+      onclick="plSet('${k}','${v}')">${label}</button>`;
+  const weeks = o.weeks || plAllWeeks();
+  const loadedAll = (o.weeks || []).every(w => (state.weekAll || {})[w]);
+
   document.getElementById('mainContent').innerHTML = `
-    <div class="section-label">Player Search</div>
-    <div class="coach-sub">Search any player to open their history — every draft, trade, add and drop in this league.</div>
     <input class="settings-input" id="plSearch" type="search" autocomplete="off"
            placeholder="Search any player…" value="${escHtml(state.playerSearch || '')}"
            oninput="setPlayerSearch(this.value)">
+    <div class="subnav pl-filters">${PL_POS.map(x => chip('pos', x, x)).join('')}</div>
+    <div class="subnav pl-filters">
+      ${chip('avail','all','Anyone')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
+    </div>
+    <div class="subnav pl-filters">
+      ${chip('sort','value','Value')}${chip('sort','season','Season pts')}${chip('sort','week','Per week')}
+      ${o.sort === 'week' ? `<button class="seg-btn" onclick="plToggleWeeks()">${
+        o.weeks.length === plAllWeeks().length ? 'All weeks' : o.weeks.length + ' wk'} ▾</button>` : ''}
+    </div>
+    ${o.sort === 'week' && o.weeksOpen ? `<div class="pl-weeks">
+        <div class="pl-weeks-head"><span class="tb-meta">Weeks counted</span>
+          <button class="seg-btn" onclick="plSetWeeks(true)">All</button>
+          <button class="seg-btn" onclick="plSetWeeks(false)">None</button></div>
+        <div class="pl-weeks-grid">${plAllWeeks().map(w => `<label class="pl-wk ${weeks.indexOf(w) >= 0 ? 'on' : ''}">
+          <input type="checkbox" ${weeks.indexOf(w) >= 0 ? 'checked' : ''} onchange="plToggleWeek(${w})">${w}</label>`).join('')}</div>
+      </div>` : ''}
+    ${o.sort === 'week' && !loadedAll ? `<div class="tb-meta pl-note">Loading the weeks you picked…</div>` : ''}
     <div id="playerResults"></div>
     <div id="trendingWrap">
       <div class="section-label">Trending Across Sleeper (last 24h)</div>
@@ -7021,6 +7288,8 @@ function renderPlayers() {
 
   renderPlayerResults();
   loadTrending();
+  if (o.sort === 'season') plEnsureSeason();
+  if (o.sort === 'week') plEnsureWeeks();
 }
 
 function setPlayerSearch(v) {
@@ -7031,12 +7300,15 @@ function setPlayerSearch(v) {
 function renderPlayerResults() {
   const box = document.getElementById('playerResults');
   if (!box) return;
+  const o = plState();
 
   const q = String(state.playerSearch || '').trim().toLowerCase();
+  /* The pool is always listed — this is a browser now, not just a search box. The
+     trending list is a waiver aid, so it steps aside as soon as you're searching or
+     have narrowed the pool. */
+  const filtering = q.length >= 2 || o.pos !== 'ALL' || o.avail !== 'all' || o.sort !== 'value';
   const trending = document.getElementById('trendingWrap');
-  if (trending) trending.style.display = q.length >= 2 ? 'none' : '';
-
-  if (q.length < 2) { box.innerHTML = ''; return; }
+  if (trending) trending.style.display = filtering ? 'none' : '';
 
   let M = null;
   try { M = buildValueModel(); } catch (e) {}
@@ -7044,25 +7316,41 @@ function renderPlayerResults() {
   const matches = Object.keys(state.players)
     .filter(pid => {
       const p = state.players[pid];
-      return p && ['QB','RB','WR','TE','K'].indexOf(p.position) !== -1 &&
-        String(p.full_name || '').toLowerCase().indexOf(q) !== -1;
+      if (!p || ['QB','RB','WR','TE'].indexOf(p.position) === -1) return false;
+      if (o.pos !== 'ALL' && p.position !== o.pos) return false;
+      if (q && String(p.full_name || '').toLowerCase().indexOf(q) === -1) return false;
+      const owned = !!ownerOfPlayer(pid);
+      if (o.avail === 'rostered' && !owned) return false;
+      if (o.avail === 'free' && owned) return false;
+      if (o.sort !== 'value' && plScore(pid) == null) return false;
+      return true;
     })
-    .sort((a, b) => (M ? M.dynValue(b) - M.dynValue(a) : 0))
-    .slice(0, 40);
+    .sort((a, b) => {
+      if (o.sort !== 'value') {
+        const d = (plScore(b) || 0) - (plScore(a) || 0);
+        if (d) return d;
+      }
+      return M ? M.dynValue(b) - M.dynValue(a) : 0;
+    })
+    .slice(0, 60);
 
-  if (!matches.length) { box.innerHTML = '<div class="empty">No players match that name.</div>'; return; }
+  if (!matches.length) { box.innerHTML = '<div class="empty">No players match.</div>'; return; }
 
+  const label = o.sort === 'season' ? 'pts' : (o.sort === 'week' ? '/wk' : '');
   box.innerHTML = `<div class="roster-list">` + matches.map(pid => {
     const p = state.players[pid] || {};
     const pos = (p.position || '').toLowerCase();
     const owner = ownerOfPlayer(pid);
-    const meta = [p.team || 'FA', p.age ? 'Age ' + p.age : '', owner ? teamName(owner) : 'Free agent']
-      .filter(Boolean).join(' · ');
-    return `<div class="roster-row pl-hit" onclick="openPlayerCard('${pid}')">
-      <span><span class="pos-badge pos-${pos}">${p.position || ''}</span>
-        <b>${escHtml(p.full_name || playerDisplayName(pid))}</b>${playerInjuryTag(pid)}
-        <span class="tx-date">${escHtml(meta)}</span></span>
-      <span class="tb-val">${M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : ''}</span>
+    const sc = o.sort === 'value' ? null : plScore(pid);
+    return `<div class="roster-row pl-hit">
+      <span class="pl-main">
+        <span class="pos-badge pos-${pos}">${p.position || ''}</span>
+        <b class="pl-name" onclick="openPlayerCard('${pid}')">${escHtml(p.full_name || playerDisplayName(pid))}</b>${playerInjuryTag(pid)}
+        <span class="tx-date pl-meta">${escHtml(p.team || 'FA')}${p.age ? ' · Age ' + p.age : ''} · ${
+          owner ? teamLink(owner) : '<span class="pl-free">Free agent</span>'}</span>
+      </span>
+      <span class="tb-val">${sc != null ? sc.toFixed(1) + ' <span class="tb-meta">' + label + '</span>'
+        : (M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : '')}</span>
     </div>`;
   }).join('') + `</div>`;
 }
