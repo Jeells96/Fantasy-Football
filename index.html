@@ -1323,6 +1323,36 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pp-wk:not([open]) > .pp-wk-body { display:none !important; }
 .pp-team:not([open]) > .pp-weeks { display:none !important; }
 
+/* Matchups page: week picker, condensed matchup list, standings. */
+.st-bar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
+.st-week { flex:0 0 auto; }
+.mu-board { margin-bottom:4px; }
+.st-wrap { background:var(--card); border:1px solid var(--border); border-radius:11px;
+  overflow:hidden; }
+.st-head, .st-row { display:grid; grid-template-columns:18px minmax(0,1fr) 42px 38px 38px 38px 22px;
+  gap:0 5px; align-items:baseline; padding:4px 8px; }
+.st-head { font-family:'DM Mono',monospace; font-size:.52rem; letter-spacing:.5px;
+  text-transform:uppercase; color:var(--muted); background:rgba(0,0,0,.2);
+  border-bottom:1px solid var(--border); }
+.st-head span:nth-child(n+3) { text-align:right; }
+.st-row { border-top:1px solid rgba(30,39,64,.55); }
+.st-row:first-of-type { border-top:0; }
+.st-row.is-out { opacity:.6; }
+.st-seed { font-family:'DM Mono',monospace; font-size:.62rem; color:var(--muted); }
+.st-team { min-width:0; font-size:.78rem; display:flex; align-items:baseline; gap:5px;
+  overflow:hidden; white-space:nowrap; }
+.st-rec { font-family:'DM Mono',monospace; font-size:.68rem; text-align:right; color:var(--text); }
+.st-n { font-family:'DM Mono',monospace; font-size:.64rem; text-align:right; color:var(--muted); }
+.st-max { color:var(--green); }
+.st-tag { flex:none; font-family:'DM Mono',monospace; font-size:.46rem; letter-spacing:.3px;
+  text-transform:uppercase; border-radius:4px; padding:1px 4px; border:1px solid transparent; }
+.st-tag.top { color:#000; background:var(--accent); font-weight:600; }
+.st-tag.bye { color:var(--accent); border-color:rgba(232,200,74,.5); }
+.st-tag.in { color:var(--green); border-color:rgba(74,232,160,.45); background:rgba(74,232,160,.08); }
+.st-tag.out { color:var(--danger); border-color:rgba(232,74,106,.4); }
+.st-note { padding:5px 8px; border-top:1px solid var(--border); background:rgba(255,255,255,.02);
+  font-size:.55rem; line-height:1.35; }
+
 .matchup-row { cursor:pointer; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
   padding:1px 5px; border:1px solid transparent; }
@@ -6009,29 +6039,117 @@ function currentNflWeek() {
   return 1;
 }
 
+/* ---------- standings ----------
+   This league plays its opponent AND the league median every week (Sleeper's
+   league_average_match), so a week is worth two games — which is why records read 22-2
+   through twelve weeks rather than 11-1. Everything below counts games, not weeks. */
+function leagueShape() {
+  const st = (state.league && state.league.settings) || {};
+  const spots = Number(st.playoff_teams) || 4;
+  const pstart = Number(st.playoff_week_start) || 15;
+  const perWeek = st.league_average_match ? 2 : 1;
+  const lastScored = st.last_scored_leg != null ? Number(st.last_scored_leg)
+                                                : Math.max(0, currentNflWeek() - 1);
+  const weeksLeft = Math.max(0, (pstart - 1) - lastScored);
+  // A four-team bracket is two straight rounds, so nobody sits one out. Six teams in an
+  // eight-slot bracket would give the top two a bye; this works that out rather than
+  // assuming it.
+  let size = 1; while (size < spots) size *= 2;
+  return { spots: spots, byes: size - spots, perWeek: perWeek,
+           weeksLeft: weeksLeft, gamesLeft: weeksLeft * perWeek, lastScored: lastScored };
+}
+
+function standingsRows() {
+  const sh = leagueShape();
+  const rows = state.rosters.map(r => {
+    const st = r.settings || {};
+    return {
+      id: String(r.roster_id),
+      w: Number(st.wins) || 0, l: Number(st.losses) || 0, t: Number(st.ties) || 0,
+      pf: (Number(st.fpts) || 0) + (Number(st.fpts_decimal) || 0) / 100,
+      pa: (Number(st.fpts_against) || 0) + (Number(st.fpts_against_decimal) || 0) / 100,
+      waiver: st.waiver_position == null ? null : Number(st.waiver_position)
+    };
+  });
+  rows.sort((a, b) => (b.w - a.w) || (b.pf - a.pf));
+
+  /* Clinching, counted from wins alone. A team that can still be caught on record might
+     still finish ahead on points, so "could catch" is treated as catching — that makes
+     every badge below a guarantee rather than a guess. */
+  rows.forEach(x => {
+    const maxW = y => y.w + sh.gamesLeft;
+    x.couldCatch = rows.filter(y => y.id !== x.id && maxW(y) >= x.w).length;
+    x.certainlyAhead = rows.filter(y => y.id !== x.id && y.w > maxW(x)).length;
+    x.out = x.certainlyAhead >= sh.spots;
+    x.inPlayoffs = x.couldCatch < sh.spots;
+    x.bye = sh.byes > 0 && x.couldCatch < sh.byes;
+    x.top = x.couldCatch === 0;
+  });
+  rows.forEach((x, i) => x.seed = i + 1);
+  return { rows: rows, shape: sh };
+}
+
+function standingsHtml() {
+  const { rows, shape } = standingsRows();
+  const d = state.draftOrder;
+  const possible = id => (d && d.stats && d.stats[id]) ? d.stats[id].possible : null;
+  const badge = x => x.top ? '<span class="st-tag top">#1 seed</span>'
+    : x.bye ? '<span class="st-tag bye">Bye</span>'
+    : x.inPlayoffs ? '<span class="st-tag in">Clinched</span>'
+    : x.out ? '<span class="st-tag out">Eliminated</span>' : '';
+
+  const note = shape.gamesLeft
+    ? `${shape.weeksLeft} week${shape.weeksLeft === 1 ? '' : 's'} left · ${shape.gamesLeft} games (this league plays the median too) · top ${shape.spots} make it${shape.byes ? ', top ' + shape.byes + ' get a bye' : ', no byes in a ' + shape.spots + '-team bracket'}`
+    : `Regular season complete · top ${shape.spots} make it`;
+
+  return `<div class="st-wrap">
+    <div class="st-head"><span>#</span><span>Team</span><span>W-L</span><span>PF</span><span>PA</span><span>MAX</span><span>WO</span></div>
+    ${rows.map(x => `<div class="st-row ${x.out ? 'is-out' : ''}">
+      <span class="st-seed">${x.seed}</span>
+      <span class="st-team">${teamLink(x.id)}${badge(x)}</span>
+      <span class="st-rec">${x.w}-${x.l}${x.t ? '-' + x.t : ''}</span>
+      <span class="st-n">${x.pf.toFixed(0)}</span>
+      <span class="st-n">${x.pa.toFixed(0)}</span>
+      <span class="st-n st-max">${possible(x.id) == null ? '…' : possible(x.id).toFixed(0)}</span>
+      <span class="st-n st-wo">${x.waiver == null ? '—' : x.waiver}</span>
+    </div>`).join('')}
+    <div class="tb-meta st-note">${escHtml(note)} · MAX is points possible, WO is waiver order.</div>
+  </div>`;
+}
+
 function renderMatchups() {
   if (state.selectedWeek == null) state.selectedWeek = currentNflWeek();
 
   const week = state.selectedWeek;
 
   let html = `
-    <div class="year-selector">
-      <span class="section-label" style="margin:0;">Matchups</span>
-
-      <select class="year-select" onchange="selectWeek(this.value)">
+    <div class="st-bar">
+      <select class="year-select st-week" aria-label="Week" onchange="selectWeek(this.value)">
         ${Array.from({length: MAX_WEEKS}, (_, i) => i + 1).map(w => `
           <option value="${w}" ${w === week ? 'selected' : ''}>Week ${w}</option>
         `).join('')}
       </select>
+      <span class="tb-meta">tap a matchup for the full card</span>
     </div>
     <div id="matchupArea">
       <div class="status"><div class="spinner"></div><p>Loading week ${week}...</p></div>
     </div>
+    <div class="ms-sec">Standings</div>
+    <div id="standingsArea">${state.rosters.length ? standingsHtml() : ''}</div>
   `;
 
   document.getElementById('mainContent').innerHTML = html;
 
   loadMatchups(week);
+  // Points possible is the one standings figure that isn't on the roster object; it needs
+  // every week's scores, so it fills in when that load finishes.
+  if (!state.draftOrder && !state.draftOrderLoading) {
+    loadDraftOrder().then(() => {
+      if (!viewActive('league', 'matchups')) return;
+      const el = document.getElementById('standingsArea');
+      if (el) el.innerHTML = standingsHtml();
+    }).catch(() => {});
+  }
 }
 
 function selectWeek(week) {
@@ -6098,40 +6216,34 @@ async function loadMatchups(week) {
     byMatchup[m.matchup_id].push(m);
   });
 
-  let html = `<div class="matchup-grid">`;
+  /* One line per matchup, the same shape the Live board uses, so the whole week and the
+     standings underneath fit on a single screen instead of four tall cards. */
+  const side = (m, win) => {
+    const pj = projFinalForRoster(m);
+    return `<span class="lm-n ${win ? 'up' : ''}">${escHtml(teamName(m.roster_id))}</span>
+      <b class="${win ? 'up' : ''}">${(m.points || 0).toFixed(1)}</b>
+      <span class="lm-p">${pj ? '→' + pj.toFixed(0) : ''}</span>`;
+  };
+  const mine = String(myRosterId() || '');
+  let html = `<div class="live-board mu-board">`;
 
   Object.keys(byMatchup).map(Number).sort((a,b) => a - b).forEach(mid => {
     const pair = byMatchup[mid];
-    const scored = pair.some(m => (m.points || 0) > 0);
-    const top = Math.max(...pair.map(m => m.points || 0));
-
-    html += `<div class="matchup-card">`;
-
-    pair.forEach(m => {
-      const isWinner = scored && (m.points || 0) === top && pair.filter(x => (x.points || 0) === top).length === 1;
-
-      const proj = projFinalForRoster(m);
-      html += `
-        <div class="matchup-row ${isWinner ? 'winner' : ''}" onclick="openMatchup('${m.roster_id}')">
-          <span class="team-with-avatar">${avatarHtml(m.roster_id)}${teamLink(m.roster_id)}</span>
-          <span class="matchup-points">${(m.points || 0).toFixed(2)}${
-            proj ? `<span class="live-proj">proj ${proj.toFixed(1)}</span>` : ''}</span>
-        </div>
-      `;
-    });
-
-    html += `</div>`;
+    const [x, y] = pair;
+    const lead = (x.points || 0) - ((y && y.points) || 0);
+    const isMine = mine && pair.some(m => String(m.roster_id) === mine);
+    html += `<div class="live-mu ${isMine ? 'mine' : ''}" onclick="openMatchup('${x.roster_id}')">
+      ${side(x, lead >= 0)}
+      <span class="lm-vs">vs</span>
+      ${y ? side(y, lead < 0) : '<span class="lm-n"></span><b></b><span class="lm-p"></span>'}
+    </div>`;
   });
 
   byes.forEach(m => {
-    html += `
-      <div class="matchup-card">
-        <div class="matchup-row">
-          <span class="team-with-avatar">${avatarHtml(m.roster_id)}${teamLink(m.roster_id)}</span>
-          <span class="player-pos">BYE</span>
-        </div>
-      </div>
-    `;
+    html += `<div class="live-mu" onclick="openMatchup('${m.roster_id}')">
+      ${side(m, false)}<span class="lm-vs"></span>
+      <span class="lm-n">Bye</span><b></b><span class="lm-p"></span>
+    </div>`;
   });
 
   html += `</div>`;
@@ -6484,23 +6596,6 @@ async function openMatchup(rosterId) {
   }
 }
 
-/* The card repaints every ten seconds while it's open, which rebuilds its HTML and so
-   resets any <details> to whatever the markup says. That made collapsing the best-possible
-   section last only until the next poll — it sprang back open on its own. Remember the
-   choice instead, and keep it across visits. */
-function mcBestOpen() {
-  if (state.mcBest == null) {
-    let v = null;
-    try { v = localStorage.getItem('ff.mcBest'); } catch (e) {}
-    state.mcBest = v === null ? true : v === '1';
-  }
-  return state.mcBest;
-}
-function mcSetBestOpen(on) {
-  state.mcBest = !!on;
-  try { localStorage.setItem('ff.mcBest', state.mcBest ? '1' : '0'); } catch (e) {}
-}
-
 /* One team's best possible lineup for one week, with what it actually scored. Shared by
    the matchup card and the draft board, so the two can't describe points possible
    differently. */
@@ -6606,7 +6701,7 @@ function matchupCardHtml(rosterId, wk) {
   const bestBlock = m => m ? bestLineupBlockHtml(m, teamName(m.roster_id)) : '<div class="mc-team"></div>';
 
   return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
-    <details class="lr-cat mc-bestwrap"${mcBestOpen() ? ' open' : ''} ontoggle="mcSetBestOpen(this.open)">
+    <details class="lr-cat mc-bestwrap">
       <summary class="lr-cat-sum">
         <span class="lr-cat-title">Best possible lineup</span>
         <span class="lr-cat-lead">what week ${wk} allowed</span>
