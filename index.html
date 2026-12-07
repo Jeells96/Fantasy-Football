@@ -1264,6 +1264,31 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mc-slot { flex:none; width:46px; display:flex; align-items:center; justify-content:center;
   font-family:'DM Mono',monospace; font-size:.6rem; letter-spacing:.5px; color:var(--muted);
   background:rgba(255,255,255,.04); border-radius:7px; text-align:center; overflow-wrap:anywhere; }
+/* Bench rows sit under the starters, visibly quieter. */
+.mc-bench .mc-row { background:rgba(22,28,42,.5); border-color:rgba(30,39,64,.6); }
+.mc-bench .mc-pl { font-weight:500; color:#aab3c6; }
+.mc-bench .mc-slot { color:#49506a; }
+
+/* The best lineup the week allowed, per side. */
+/* The two sides stack rather than sitting in columns — at phone width a column each
+   leaves no room for a name and a score on one line. */
+.mc-bests { display:block; }
+.mc-best { min-width:0; }
+.mc-best + .mc-best { margin-top:11px; padding-top:10px; border-top:1px solid var(--border); }
+.mc-best-head { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; margin-bottom:5px; }
+.mc-best-name { font-size:.82rem; font-weight:600; min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mc-best-head b { font-family:'DM Mono',monospace; font-size:.95rem; color:var(--green); }
+.mc-best-head .tb-meta { flex-basis:100%; }
+.mc-best-row { display:grid; grid-template-columns:34px minmax(0,1fr) auto; gap:0 6px;
+  align-items:baseline; padding:3px 5px; border-top:1px solid rgba(30,39,64,.5); }
+.mc-best-row:first-of-type { border-top:0; }
+.mc-best-row.miss { background:rgba(232,200,74,.1); border-radius:6px; }
+.mc-best-slot { font-family:'DM Mono',monospace; font-size:.55rem; color:var(--muted); }
+.mc-best-pl { min-width:0; font-size:.76rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mc-best-row b { font-family:'DM Mono',monospace; font-size:.76rem; }
+.mc-bestwrap { margin-top:10px; }
+
 .matchup-row { cursor:pointer; }
 .live-slot { font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.5px; border-radius:4px;
   padding:1px 5px; border:1px solid transparent; }
@@ -5553,7 +5578,12 @@ function playerCardHtml(pid) {
 /* ---------- draft order tracker + playoff brackets ---------- */
 
 // Best possible score from a week's players_points, respecting the lineup slots.
-function bestBallPoints(playersPoints) {
+/* The best lineup those scores allowed, slot by slot — the same greedy fill that has
+   always produced "points possible", but it now hands back WHO it picked so the lineup
+   can be shown, not just its total. Filling the fixed slots before the flexes is what
+   makes it optimal here: a flex can take anyone a fixed slot can, so nothing is ever
+   stranded by filling the narrower slot first. */
+function bestBallLineup(playersPoints) {
   const counts = starterCounts();
   const rp = (state.league && state.league.roster_positions) || [];
   const defN = rp.filter(x => x === 'DEF').length;
@@ -5567,24 +5597,35 @@ function bestBallPoints(playersPoints) {
   Object.keys(pool).forEach(k => pool[k].sort((a,b) => b.pts - a.pts));
 
   const used = {};
+  const picks = [];
   let total = 0;
-  const take = pos => {
+  const take = (pos, slot) => {
     const arr = pool[pos] || [];
-    for (let i = 0; i < arr.length; i++) if (!used[arr[i].pid]) { used[arr[i].pid] = 1; total += arr[i].pts; return; }
+    for (let i = 0; i < arr.length; i++) if (!used[arr[i].pid]) {
+      used[arr[i].pid] = 1; total += arr[i].pts;
+      picks.push({ slot: slot, pid: arr[i].pid, pts: arr[i].pts });
+      return;
+    }
+    picks.push({ slot: slot, pid: null, pts: 0 });
   };
-  const takeFlex = (kinds, n) => {
+  const takeFlex = (kinds, n, slot) => {
     for (let i = 0; i < n; i++) {
       let best = null;
       kinds.forEach(pos => (pool[pos] || []).forEach(x => { if (!used[x.pid] && (!best || x.pts > best.pts)) best = x; }));
-      if (best) { used[best.pid] = 1; total += best.pts; }
+      if (best) { used[best.pid] = 1; total += best.pts; picks.push({ slot: slot, pid: best.pid, pts: best.pts }); }
+      else picks.push({ slot: slot, pid: null, pts: 0 });
     }
   };
-  ['QB','RB','WR','TE'].forEach(pos => { for (let i = 0; i < (counts[pos] || 0); i++) take(pos); });
-  takeFlex(['RB','WR','TE'], counts.FLEX || 0);
-  takeFlex(['QB','RB','WR','TE'], counts.SUPER_FLEX || 0);
-  for (let i = 0; i < defN; i++) take('DEF');
-  for (let i = 0; i < kN; i++) take('K');
-  return total;
+  ['QB','RB','WR','TE'].forEach(pos => { for (let i = 0; i < (counts[pos] || 0); i++) take(pos, pos); });
+  takeFlex(['RB','WR','TE'], counts.FLEX || 0, 'FLEX');
+  takeFlex(['QB','RB','WR','TE'], counts.SUPER_FLEX || 0, 'SFLX');
+  for (let i = 0; i < defN; i++) take('DEF', 'DEF');
+  for (let i = 0; i < kN; i++) take('K', 'K');
+  return { total: total, picks: picks, used: used };
+}
+
+function bestBallPoints(playersPoints) {
+  return bestBallLineup(playersPoints).total;
 }
 
 async function loadDraftOrder() {
@@ -6377,9 +6418,7 @@ function matchupCardHtml(rosterId, wk) {
   // Starters paired off in lineup order, the way the league's slots are laid out.
   const slots = (state.league && state.league.roster_positions || []).filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI');
   const aS = (a.starters || []), bS = (b && b.starters) || [];
-  const rows = [];
-  for (let i = 0; i < Math.max(aS.length, bS.length); i++) {
-    const cell = (m, pid) => {
+  const cell = (m, pid) => {
       if (!pid || pid === '0') return '<div class="mc-side empty"><span class="tb-meta">—</span></div>';
       const pl = state.players[pid] || {};
       const pts = livePointsFor(pid, ((m && m.players_points) || {})[pid]);
@@ -6394,7 +6433,10 @@ function matchupCardHtml(rosterId, wk) {
         <div class="tb-meta mc-game ${done ? 'done' : (pre ? '' : 'live')}">${escHtml(gameLineFor(pid))}</div>
         ${statLineFor(pid) ? `<div class="tb-meta mc-stats">${escHtml(statLineFor(pid))}</div>` : ''}
       </div>`;
-    };
+  };
+
+  const rows = [];
+  for (let i = 0; i < Math.max(aS.length, bS.length); i++) {
     rows.push(`<div class="mc-row">
         ${cell(a, aS[i])}
         <div class="mc-slot">${escHtml(slots[i] || '')}</div>
@@ -6402,10 +6444,61 @@ function matchupCardHtml(rosterId, wk) {
       </div>`);
   }
 
+  /* Benches, paired the same way. Each side's bench is sorted by what the player
+     actually scored, so the ones who should have been in the lineup are at the top. */
+  const benchOf = m => {
+    if (!m) return [];
+    const st = (m.starters || []).map(String);
+    return ((m.players || []).map(String))
+      .filter(pid => pid && pid !== '0' && st.indexOf(pid) === -1)
+      .sort((x, y) => (((m.players_points || {})[y]) || 0) - (((m.players_points || {})[x]) || 0));
+  };
+  const aB = benchOf(a), bB = benchOf(b);
+  const benchRows = [];
+  for (let i = 0; i < Math.max(aB.length, bB.length); i++) {
+    benchRows.push(`<div class="mc-row">
+        ${cell(a, aB[i])}
+        <div class="mc-slot">BN</div>
+        ${cell(b, bB[i])}
+      </div>`);
+  }
+
+  /* What the week could have been. Points possible already drives the draft order; this
+     shows the lineup behind the number — which player each slot would have held, and how
+     much was left on the bench. */
+  const bestBlock = m => {
+    if (!m) return '<div class="mc-team"></div>';
+    const best = bestBallLineup(m.players_points || {});
+    const actual = m.points || 0;
+    const left = best.total - actual;
+    const st = (m.starters || []).map(String);
+    return `<div class="mc-best">
+      <div class="mc-best-head">
+        <span class="mc-best-name">${escHtml(teamName(m.roster_id))}</span>
+        <b>${best.total.toFixed(2)}</b>
+        <span class="tb-meta">${left > 0.005 ? left.toFixed(2) + ' left on the bench' : 'started the best lineup'}</span>
+      </div>
+      ${best.picks.map(pk => `<div class="mc-best-row ${pk.pid && st.indexOf(String(pk.pid)) === -1 ? 'miss' : ''}">
+        <span class="mc-best-slot">${escHtml(pk.slot)}</span>
+        <span class="mc-best-pl">${pk.pid ? pLink(pk.pid) : '<span class="tb-meta">—</span>'}</span>
+        <b>${pk.pts.toFixed(2)}</b>
+      </div>`).join('')}
+    </div>`;
+  };
+
   return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
     <div class="detail-title">Starters · week ${wk}</div>
     <div class="mc-rows">${rows.join('')}</div>
-    <div class="tb-meta" style="margin-top:12px">Top figure is live points, the smaller one is Sleeper's projection for the week. Projected totals count a finished player at what they scored, a player yet to kick off at their full projection, and a player mid-game at what they have plus the rest of their projection pro-rated by time left.</div>`;
+    ${benchRows.length ? `<div class="detail-title">Bench</div>
+      <div class="mc-rows mc-bench">${benchRows.join('')}</div>` : ''}
+    <details class="lr-cat mc-bestwrap">
+      <summary class="lr-cat-sum">
+        <span class="lr-cat-title">Best possible lineup</span>
+        <span class="lr-cat-lead">what week ${wk} allowed</span>
+      </summary>
+      <div class="lr-list mc-bests">${bestBlock(a)}${bestBlock(b)}</div>
+    </details>
+    <div class="tb-meta" style="margin-top:12px">Top figure is live points, the smaller one is Sleeper's projection for the week. Projected totals count a finished player at what they scored, a player yet to kick off at their full projection, and a player mid-game at what they have plus the rest of their projection pro-rated by time left. A highlighted row in the best lineup is a player who was on the bench.</div>`;
 }
 
 /* ---------- live scoring ----------
