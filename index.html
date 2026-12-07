@@ -1295,6 +1295,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mc-best-row.miss { background:rgba(232,200,74,.1); border-radius:6px; }
 .mc-best-slot { font-family:'DM Mono',monospace; font-size:.55rem; color:var(--muted); }
 .mc-best-pl { min-width:0; font-size:.76rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mc-was { display:block; font-family:'DM Mono',monospace; font-size:.52rem; color:var(--muted);
+  line-height:1.25; overflow:hidden; text-overflow:ellipsis; }
 .mc-best-row b { font-family:'DM Mono',monospace; font-size:.76rem; }
 .mc-bestwrap { margin-top:10px; }
 
@@ -6616,6 +6618,7 @@ async function openMatchup(rosterId) {
   const root = document.getElementById('modalRoot');
   if (!root) return;
   if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
+  state.mcBest = false;          // every card opens with the best lineup collapsed
   state.matchupCardRid = String(rosterId);
   root.innerHTML = `
     <div class="modal-overlay" onclick="if (event.target === this) closeTeamCard()">
@@ -6650,6 +6653,14 @@ async function openMatchup(rosterId) {
   }
 }
 
+/* The card repaints every ten seconds to keep the live week current, which rebuilds its
+   HTML and resets any <details> to what the markup says. Hardcoding it open made a
+   collapse spring back; hardcoding it closed makes an expand collapse again. So the state
+   is held here, reset to closed each time a card is opened: every matchup starts
+   collapsed, and whatever you do after that sticks while you're looking at it. */
+function mcBestOpen() { return !!state.mcBest; }
+function mcSetBestOpen(on) { state.mcBest = !!on; }
+
 /* One team's best possible lineup for one week, with what it actually scored. Shared by
    the matchup card and the draft board, so the two can't describe points possible
    differently. */
@@ -6659,6 +6670,44 @@ function bestLineupBlockHtml(m, title) {
   const actual = m.points || 0;
   const left = best.total - actual;
   const st = (m.starters || []).map(String);
+  const pp = m.players_points || {};
+
+  /* Naming the player a slot's pick replaced. Pairing the optimal lineup against the
+     actual one index-by-index within a slot reads wrong: if a starting RB simply moves
+     from RB2 to RB1 it looks like he replaced his own team-mate. What matters is who came
+     IN and who went OUT, so only a pick who wasn't started counts as a change, and it is
+     matched to a starter the optimal lineup dropped — from the same slot where possible,
+     otherwise from the rest, which covers a starter moving in or out of a flex. */
+  const SHORT = { SUPER_FLEX:'SFLX', WRRB_FLEX:'FLEX', REC_FLEX:'RFLX', FLEX:'FLEX', IDP_FLEX:'IDP' };
+  const bySlot = {};
+  (state.league && state.league.roster_positions || [])
+    .filter(x => x !== 'BN' && x !== 'IR' && x !== 'TAXI')
+    .forEach((sl, i) => {
+      const k = SHORT[sl] || sl;
+      (bySlot[k] = bySlot[k] || []).push(st[i] || null);
+    });
+
+  const inLineup = {};
+  best.picks.forEach(pk => { if (pk.pid) inLineup[String(pk.pid)] = 1; });
+  const droppedBySlot = {}, droppedAll = [];
+  Object.keys(bySlot).forEach(k => bySlot[k].forEach(pid => {
+    if (pid && !inLineup[String(pid)]) {
+      (droppedBySlot[k] = droppedBySlot[k] || []).push(String(pid));
+      droppedAll.push(String(pid));
+    }
+  }));
+  const usedDrop = {};
+  const takeDrop = slot => {
+    const pools = [droppedBySlot[slot] || [], droppedAll];
+    for (let i = 0; i < pools.length; i++) {
+      for (let j = 0; j < pools[i].length; j++) {
+        const pid = pools[i][j];
+        if (!usedDrop[pid]) { usedDrop[pid] = 1; return pid; }
+      }
+    }
+    return null;
+  };
+
   return `<div class="mc-best">
     <div class="mc-best-head">
       <span class="mc-best-name">${escHtml(title)}</span>
@@ -6666,11 +6715,16 @@ function bestLineupBlockHtml(m, title) {
       <span class="tb-meta">scored ${actual.toFixed(2)} · ${
         left > 0.005 ? left.toFixed(2) + ' left on the bench' : 'started the best lineup'}</span>
     </div>
-    ${best.picks.map(pk => `<div class="mc-best-row ${pk.pid && st.indexOf(String(pk.pid)) === -1 ? 'miss' : ''}">
-      <span class="mc-best-slot">${escHtml(pk.slot)}</span>
-      <span class="mc-best-pl">${pk.pid ? pLink(pk.pid) : '<span class="tb-meta">—</span>'}</span>
-      <b>${pk.pts.toFixed(2)}</b>
-    </div>`).join('')}
+    ${best.picks.map(pk => {
+      const added = pk.pid && st.indexOf(String(pk.pid)) === -1;
+      const had = added ? takeDrop(pk.slot) : null;
+      return `<div class="mc-best-row ${added ? 'miss' : ''}">
+        <span class="mc-best-slot">${escHtml(pk.slot)}</span>
+        <span class="mc-best-pl">${pk.pid ? pLink(pk.pid) : '<span class="tb-meta">—</span>'}${
+          had ? `<span class="mc-was">in for ${escHtml(playerDisplayName(had))} ${(pp[had] || 0).toFixed(2)}</span>` : ''}</span>
+        <b>${pk.pts.toFixed(2)}</b>
+      </div>`;
+    }).join('')}
   </div>`;
 }
 
@@ -6755,7 +6809,7 @@ function matchupCardHtml(rosterId, wk) {
   const bestBlock = m => m ? bestLineupBlockHtml(m, teamName(m.roster_id)) : '<div class="mc-team"></div>';
 
   return `<div class="mc-head">${head(a)}<div class="mc-vs">vs</div>${head(b)}</div>
-    <details class="lr-cat mc-bestwrap">
+    <details class="lr-cat mc-bestwrap"${mcBestOpen() ? ' open' : ''} ontoggle="mcSetBestOpen(this.open)">
       <summary class="lr-cat-sum">
         <span class="lr-cat-title">Best possible lineup</span>
         <span class="lr-cat-lead">what week ${wk} allowed</span>
