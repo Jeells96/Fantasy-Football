@@ -1327,6 +1327,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .st-bar { display:flex; align-items:center; gap:8px; margin-bottom:7px; }
 .st-week { flex:0 0 auto; }
 .mu-board { margin-bottom:4px; }
+/* The weekly median, which this league scores against as well as your opponent. */
+.md-bar { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; padding:5px 9px;
+  margin-bottom:4px; background:var(--card); border:1px solid var(--border); border-radius:10px;
+  font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted); }
+.md-label { letter-spacing:.5px; text-transform:uppercase; font-size:.55rem; }
+.md-bar b { font-size:.9rem; color:var(--text); }
+.md-kind { font-size:.55rem; }
+.md-win { flex-basis:100%; color:var(--green); line-height:1.3; }
+.md-tick { font-style:normal; font-size:.5rem; color:var(--green); margin-left:4px;
+  vertical-align:middle; }
 .st-wrap { background:var(--card); border:1px solid var(--border); border-radius:11px;
   overflow:hidden; }
 .st-head, .st-row { display:grid; grid-template-columns:18px minmax(0,1fr) 42px 38px 38px 38px 22px;
@@ -1343,7 +1353,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   overflow:hidden; white-space:nowrap; }
 .st-rec { font-family:'DM Mono',monospace; font-size:.68rem; text-align:right; color:var(--text); }
 .st-n { font-family:'DM Mono',monospace; font-size:.64rem; text-align:right; color:var(--muted); }
-.st-max { color:var(--green); }
+.st-max { color:var(--text); }
 .st-tag { flex:none; font-family:'DM Mono',monospace; font-size:.46rem; letter-spacing:.3px;
   text-transform:uppercase; border-radius:4px; padding:1px 4px; border:1px solid transparent; }
 .st-tag.top { color:#000; background:var(--accent); font-weight:600; }
@@ -6089,6 +6099,44 @@ function standingsRows() {
   return { rows: rows, shape: sh };
 }
 
+/* The weekly median. This league scores against it as well as against your opponent, so
+   it decides half of everyone's record — worth seeing while the week is live. Each team's
+   figure is its projected final, which is simply its actual score once everyone has
+   played, and the median of an even league is the average of the two middle figures. */
+function weekMedian(week) {
+  const all = (state.matchupsByWeek[week] || []).filter(m => m && m.roster_id != null);
+  if (all.length < 2) return null;
+  const rows = all.map(m => ({
+    id: String(m.roster_id),
+    proj: projFinalForRoster(m),
+    now: m.points || 0,
+    left: yetToPlay(m).length
+  }));
+  const vals = rows.map(r => r.proj).slice().sort((x, y) => x - y);
+  const mid = vals.length / 2;
+  const median = (vals.length % 2)
+    ? vals[Math.floor(mid)]
+    : (vals[mid - 1] + vals[mid]) / 2;
+  const done = rows.every(r => r.left === 0);
+  rows.forEach(r => { r.above = r.proj > median; });
+  rows.sort((x, y) => y.proj - x.proj);
+  return { median: median, rows: rows, done: done,
+           above: rows.filter(r => r.above).map(r => r.id) };
+}
+
+function medianBarHtml(week) {
+  const md = weekMedian(week);
+  if (!md) return '';
+  const names = md.rows.filter(r => r.above).map(r => teamName(r.id));
+  return `<div class="md-bar">
+    <span class="md-label">Median</span>
+    <b>${md.median.toFixed(1)}</b>
+    <span class="md-kind">${md.done ? 'final' : 'projected'}</span>
+    <span class="md-win">${names.length ? escHtml(names.join(', ')) : 'nobody'} ${
+      md.done ? 'beat it' : 'projected to beat it'}</span>
+  </div>`;
+}
+
 function standingsHtml() {
   const { rows, shape } = standingsRows();
   const d = state.draftOrder;
@@ -6099,8 +6147,8 @@ function standingsHtml() {
     : x.out ? '<span class="st-tag out">Eliminated</span>' : '';
 
   const note = shape.gamesLeft
-    ? `${shape.weeksLeft} week${shape.weeksLeft === 1 ? '' : 's'} left · ${shape.gamesLeft} games (this league plays the median too) · top ${shape.spots} make it${shape.byes ? ', top ' + shape.byes + ' get a bye' : ', no byes in a ' + shape.spots + '-team bracket'}`
-    : `Regular season complete · top ${shape.spots} make it`;
+    ? `${shape.weeksLeft} week${shape.weeksLeft === 1 ? '' : 's'} left · ${shape.gamesLeft} games`
+    : 'Regular season complete';
 
   return `<div class="st-wrap">
     <div class="st-head"><span>#</span><span>Team</span><span>W-L</span><span>PF</span><span>PA</span><span>MAX</span><span>WO</span></div>
@@ -6113,7 +6161,7 @@ function standingsHtml() {
       <span class="st-n st-max">${possible(x.id) == null ? '…' : possible(x.id).toFixed(0)}</span>
       <span class="st-n st-wo">${x.waiver == null ? '—' : x.waiver}</span>
     </div>`).join('')}
-    <div class="tb-meta st-note">${escHtml(note)} · MAX is points possible, WO is waiver order.</div>
+    <div class="tb-meta st-note">${escHtml(note)}</div>
   </div>`;
 }
 
@@ -6217,14 +6265,20 @@ async function loadMatchups(week) {
   });
 
   /* One line per matchup, the same shape the Live board uses, so the whole week and the
-     standings underneath fit on a single screen instead of four tall cards. */
+     standings underneath fit on a single screen instead of four tall cards. A triangle
+     marks a team clearing the weekly median, which is worth half their record here. */
+  const overMedianLookup = {};
   const side = (m, win) => {
     const pj = projFinalForRoster(m);
-    return `<span class="lm-n ${win ? 'up' : ''}">${escHtml(teamName(m.roster_id))}</span>
+    const over = overMedianLookup[String(m.roster_id)];
+    return `<span class="lm-n ${win ? 'up' : ''}">${escHtml(teamName(m.roster_id))}${
+      over ? '<i class="md-tick" title="beating the league median">\u25B2</i>' : ''}</span>
       <b class="${win ? 'up' : ''}">${(m.points || 0).toFixed(1)}</b>
       <span class="lm-p">${pj ? '→' + pj.toFixed(0) : ''}</span>`;
   };
   const mine = String(myRosterId() || '');
+  const md = weekMedian(week);
+  md && md.above.forEach(id => overMedianLookup[id] = 1);
   let html = `<div class="live-board mu-board">`;
 
   Object.keys(byMatchup).map(Number).sort((a,b) => a - b).forEach(mid => {
@@ -6246,7 +6300,7 @@ async function loadMatchups(week) {
     </div>`;
   });
 
-  html += `</div>`;
+  html += `</div>` + medianBarHtml(week);
   target.innerHTML = html;
 
   if (weekIsLive(week)) {
