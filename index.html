@@ -1123,6 +1123,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
    it can't push the play feed off the screen. */
 .lv-nfl { max-height:148px; overflow-y:auto; -webkit-overflow-scrolling:touch;
   overscroll-behavior-y:contain; }
+.lv-nfl-sel { max-height:200px; }
+.lv-tp-head { display:flex; align-items:baseline; gap:6px; padding:4px 9px;
+  border-top:1px solid var(--border); background:rgba(255,255,255,.02);
+  font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
+  text-transform:uppercase; color:var(--muted); }
+.lv-tp-head .tb-meta { margin-left:auto; text-transform:none; letter-spacing:0; }
+.lv-top-inline { }
 .lv-g { display:grid; grid-template-columns:34px 44px 12px 34px 44px 1fr; gap:0 4px;
   align-items:baseline; padding:4px 9px; cursor:pointer; border-top:1px solid var(--border); }
 .lv-g:first-child { border-top:0; }
@@ -7294,12 +7301,19 @@ function liveGameLabel(g) {
 }
 
 function liveNflBoardHtml() {
-  const games = liveGames();
   const L = state.live;
-  if (!games.length) return `<div class="lv-nfl"><div class="empty">No NFL games for this week yet.</div></div>`;
+  const all = liveGames();
+  if (!all.length) return `<div class="lv-nfl"><div class="empty">No NFL games for this week yet.</div></div>`;
+
+  /* Picking a game replaces the rest of the scoreboard with that game's fantasy scoring
+     leaders — on this pane, where the tap happened. Sending them to the other pane meant
+     tapping a game looked like it did nothing until you swiped. */
+  const sel = L.game ? liveGameById(L.game) : null;
+  const games = sel ? [sel] : all;
+
   const side = (abbr, score, win, show) => `<span class="lv-tm ${win ? 'up' : ''}">${escHtml(abbr || '??')}</span>
       <b class="${win ? 'up' : ''}">${show ? score : ''}</b>`;
-  return `<div class="lv-nfl">${games.map(g => {
+  const rows = games.map(g => {
     const show = g.status !== 'pre_game';
     const aw = (g.awayScore || 0), hm = (g.homeScore || 0);
     return `<div class="lv-g ${g.status === 'in_game' ? 'on' : ''} ${L.game === g.id ? 'sel' : ''}"
@@ -7309,16 +7323,22 @@ function liveNflBoardHtml() {
       ${side(g.home, hm, show && hm > aw, show)}
       <span class="lv-when ${g.status === 'in_game' ? 'on' : ''}">${escHtml(liveGameLabel(g))}</span>
     </div>`;
-  }).join('')}</div>`;
+  }).join('');
+
+  if (!sel) return `<div class="lv-nfl">${rows}</div>`;
+  return `<div class="lv-nfl lv-nfl-sel">${rows}
+    <div class="lv-tp-head">Scoring leaders <span class="tb-meta">tap the game again for all ${all.length}</span></div>
+    ${liveTopScorersHtml(true)}
+  </div>`;
 }
 
-function liveTopScorersHtml() {
+function liveTopScorersHtml(inline) {
   const g = liveGameById(state.live.game);
   if (!g) return '';
   const top = liveTopScorers(g, 10);
   const mine = String(myRosterId() || '');
   const own = (state.live.starters || {});
-  return `<div class="lv-nfl lv-top">
+  return `<div class="${inline ? 'lv-top-inline' : 'lv-nfl'} lv-top">
     ${top.length ? top.map(x => {
       const pl = state.players[x.pid] || {};
       const rid = ownerOfPlayer(x.pid);
@@ -7468,7 +7488,7 @@ function livePaint() {
         <b class="${win ? 'up' : ''}">${(r.points || 0).toFixed(1)}</b>
         <span class="lm-p">${pj ? '→' + pj.toFixed(1) : ''}</span>`;
     };
-    const page1 = L.game ? liveTopScorersHtml() : `<div class="live-board-rows">
+    const page1 = `<div class="live-board-rows">
       ${pairs.map(p => {
         const lead = p.b ? (p.a.points || 0) - (p.b.points || 0) : 0;
         const isMine = mineRid && (String(p.a.roster_id) === mineRid ||
@@ -7489,8 +7509,7 @@ function livePaint() {
 
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
-        <button class="lv-tab ${onNfl ? '' : 'on'}" onclick="liveSetPane('matchups')">${
-          L.game ? 'Top scorers' : 'Matchups'}</button>
+        <button class="lv-tab ${onNfl ? '' : 'on'}" onclick="liveSetPane('matchups')">Matchups</button>
         <button class="lv-tab ${onNfl ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
       </div>
