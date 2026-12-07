@@ -1185,7 +1185,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pl-wk input { display:none; }
 .pl-note { margin:0 0 8px 2px; }
 .pl-main { min-width:0; }
-.pl-name { cursor:pointer; }
+.pl-name { cursor:pointer; }   /* the name itself is a .player-link, so it underlines like every other */
 .pl-meta { display:block; }
 .pl-free { color:var(--muted); }
 .live-find { flex:0 0 auto; display:flex; align-items:center; justify-content:center; padding:5px 8px; }
@@ -7837,7 +7837,7 @@ function renderPlayerResults() {
     return `<div class="roster-row pl-hit">
       <span class="pl-main">
         <span class="pos-badge pos-${pos}">${p.position || ''}</span>
-        <b class="pl-name" onclick="openPlayerCard('${pid}')">${escHtml(p.full_name || playerDisplayName(pid))}</b>${playerInjuryTag(pid)}
+        <b class="pl-name">${pLink(pid)}</b>${playerInjuryTag(pid)}
         <span class="tx-date pl-meta">${escHtml(p.team || 'FA')}${p.age ? ' · Age ' + p.age : ''} · ${
           owner ? teamLink(owner) : '<span class="pl-free">Free agent</span>'}</span>
       </span>
