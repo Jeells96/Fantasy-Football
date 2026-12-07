@@ -1197,17 +1197,35 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   padding:6px 10px; font-size:.6rem; }
 .live-row { display:flex; gap:8px; padding:6px 9px; background:var(--card);
   border:1px solid var(--border); border-radius:9px; }
-.live-row.hot { border-color:rgba(232,200,74,.5); background:rgba(232,200,74,.06); }
+/* No gold frame for your own players — the gold owner name already says it. */
 .live-when { flex:none; width:42px; text-align:center; font-family:'DM Mono',monospace; }
 .live-when b { display:block; font-size:.72rem; color:var(--accent); line-height:1.25; }
 .live-when span { display:block; font-size:.62rem; color:var(--muted); line-height:1.2; }
 .live-when i { display:block; font-style:normal; font-size:.52rem; color:var(--muted);
   opacity:.8; line-height:1.2; white-space:nowrap; }
 
-/* Plays that arrived in the latest poll stay at full strength; everything older is
-   dimmed a little, so a new batch stands out without the list changing shape. */
-.live-row.old { opacity:.62; }
-.live-row.old.hot { opacity:.76; }
+/* Plays from the latest poll keep their full colour; everything already seen is restated
+   in darker shades of the same palette. A flat opacity fade wasn't a big enough
+   difference to read at a glance, so the greens and the white text are each stepped down
+   explicitly instead. */
+.live-row.old { background:rgba(22,28,42,.55); border-color:rgba(30,39,64,.65); }
+.live-row.old .live-text { color:#737e96; }
+.live-row.old .live-where { color:#4a5270; }
+.live-row.old .live-when b { color:#8d7a2e; }
+.live-row.old .live-when span, .live-row.old .live-when i { color:#4a5270; }
+.live-row.old .live-pts { color:#2f8f66; }
+.live-row.old .live-pts.neg { color:#8f3045; }
+.live-row.old .live-pts.zero { color:#49506a; }
+.live-row.old .live-plname { color:#79839b; }
+.live-row.old .live-pl-sub { color:#4a5270; }
+.live-row.old .live-day { color:#79839b; }
+.live-row.old .live-own { color:#4a5270; }
+.live-row.old .live-own.me { color:#9a8734; }
+.live-row.old .live-own.opp { color:#36618f; }
+.live-row.old .live-slot.start { color:#2f8f66; border-color:rgba(47,143,102,.35);
+  background:rgba(47,143,102,.07); }
+.live-row.old .live-slot.bench { color:#49506a; }
+.live-row.old.td { border-left-color:#2f8f66; }
 .live-main { min-width:0; flex:1; }
 .live-text { font-size:.82rem; line-height:1.3; overflow-wrap:anywhere; }
 .live-where { font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted);
@@ -1260,7 +1278,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 #myTeamArea .list-stack { gap:5px; }
 .live-pl-top .live-pts { flex:none; font-size:.78rem; }
 .live-pts.neg { color:var(--danger); }
-.live-when b { color:inherit; }
+/* `.live-when b { color:inherit }` used to live here and quietly beat the accent colour
+   set on the same element above, so the quarter rendered white rather than gold. The
+   nested points span sets its own colour, so nothing needed to inherit. */
 .live-when b .live-pts { font-size:.85rem; }
 .pl-hit { cursor:pointer; }
 /* ---------- player game log ---------- */
@@ -7167,7 +7187,9 @@ function liveBindSwipe() {
    whether anyone owns the player, and sorted by dynasty value, by season points, or by
    points per week over a chosen set of weeks. Season totals are one request. Per-week
    scoring needs one request per week, so only the weeks actually ticked are fetched. */
-const PL_POS = ['ALL', 'QB', 'RB', 'WR', 'TE'];
+// FLEX is the real flex: a running back, receiver or tight end. Not superflex.
+const PL_POS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'FLEX'];
+const PL_FLEX = { RB:1, WR:1, TE:1 };
 
 function plState() {
   const s = state;
@@ -7261,7 +7283,7 @@ function renderPlayers() {
            oninput="setPlayerSearch(this.value)">
     <div class="subnav pl-filters">${PL_POS.map(x => chip('pos', x, x)).join('')}</div>
     <div class="subnav pl-filters">
-      ${chip('avail','all','Anyone')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
+      ${chip('avail','all','All')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
     </div>
     <div class="subnav pl-filters">
       ${chip('sort','value','Value')}${chip('sort','season','Season pts')}${chip('sort','week','Per week')}
@@ -7270,8 +7292,8 @@ function renderPlayers() {
     </div>
     ${o.sort === 'week' && o.weeksOpen ? `<div class="pl-weeks">
         <div class="pl-weeks-head"><span class="tb-meta">Weeks counted</span>
-          <button class="seg-btn" onclick="plSetWeeks(true)">All</button>
-          <button class="seg-btn" onclick="plSetWeeks(false)">None</button></div>
+          <button class="seg-btn" onclick="plSetWeeks(true)">Select all</button>
+          <button class="seg-btn" onclick="plSetWeeks(false)">Clear all</button></div>
         <div class="pl-weeks-grid">${plAllWeeks().map(w => `<label class="pl-wk ${weeks.indexOf(w) >= 0 ? 'on' : ''}">
           <input type="checkbox" ${weeks.indexOf(w) >= 0 ? 'checked' : ''} onchange="plToggleWeek(${w})">${w}</label>`).join('')}</div>
       </div>` : ''}
@@ -7317,7 +7339,8 @@ function renderPlayerResults() {
     .filter(pid => {
       const p = state.players[pid];
       if (!p || ['QB','RB','WR','TE'].indexOf(p.position) === -1) return false;
-      if (o.pos !== 'ALL' && p.position !== o.pos) return false;
+      if (o.pos === 'FLEX') { if (!PL_FLEX[p.position]) return false; }
+      else if (o.pos !== 'ALL' && p.position !== o.pos) return false;
       if (q && String(p.full_name || '').toLowerCase().indexOf(q) === -1) return false;
       const owned = !!ownerOfPlayer(pid);
       if (o.avail === 'rostered' && !owned) return false;
@@ -7334,7 +7357,12 @@ function renderPlayerResults() {
     })
     .slice(0, 60);
 
-  if (!matches.length) { box.innerHTML = '<div class="empty">No players match.</div>'; return; }
+  if (!matches.length) {
+    box.innerHTML = (o.sort === 'week' && !(o.weeks || []).length)
+      ? '<div class="empty">No weeks selected — tick the weeks you want counted.</div>'
+      : '<div class="empty">No players match.</div>';
+    return;
+  }
 
   const label = o.sort === 'season' ? 'pts' : (o.sort === 'week' ? '/wk' : '');
   box.innerHTML = `<div class="roster-list">` + matches.map(pid => {
