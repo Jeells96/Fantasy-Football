@@ -2746,10 +2746,17 @@ function openTeamCard(rosterId) {
    gsis_id, but Sleeper fills gsis_id for only 57 of the 334 players on this league's
    rosters, where name + position matched 322 of them with no ambiguity.
 
-   The year is DERIVED as year_signed + years, so it is the first season the player is
-   not under contract. That reading can be a year out on an extension signed before the
-   previous deal ran out, and it knows nothing about voidable years, option years or the
-   franchise tag — so the card says where the number comes from. */
+   The year is the first season the player is NOT under contract, read off the cap table:
+   the last season the deal actually pays cash, plus one. The obvious shortcut —
+   year_signed + years — is wrong for any extension signed before the previous deal ran
+   out, which is most of them: it had McCaffrey leaving in 2026 off a deal that runs to
+   2027. Void years are the other trap; OverTheCap pads a cap table with them for
+   dead-money accounting, and they can't be spotted by their salary (Purdy's read 75, 95,
+   99.999999 and 341) but they never pay cash, which is the test used here. Checked
+   against five known deals — McCaffrey, Allen, Lamb, Purdy, Gibbs — all exact.
+
+   166 of the 782 have no cash table and fall back to the shortcut; those are flagged and
+   the card calls them estimated. Nothing here models option years or the franchise tag. */
 let _contracts = null, _contractsTried = false;
 async function loadContracts() {
   if (_contracts || _contractsTried) return _contracts;
@@ -2766,7 +2773,7 @@ function contractFor(pid) {
   const k = String(p.full_name).toLowerCase()
     .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/[^a-z]/g, '') + '|' + p.position;
   const row = _contracts.fa[k];
-  return row ? { fa: row[0], signed: row[1], years: row[2] } : null;
+  return row ? { fa: row[0], signed: row[1], years: row[2], approx: !!row[3] } : null;
 }
 function contractLineHtml(pid) {
   const c = contractFor(pid);
@@ -2774,9 +2781,11 @@ function contractLineHtml(pid) {
   const season = Number((state.nflState && state.nflState.season) || 0);
   const expiring = season && c.fa <= season + 1;
   return `<div class="pc-contract ${expiring ? 'soon' : ''}"
-    title="Derived from a ${c.years}-year deal signed in ${c.signed}. Source: OverTheCap via nflverse. Voidable years, options and the franchise tag aren't modelled.">
+    title="${c.approx
+      ? 'Estimated: no cap table for this contract, so this is the signing year plus its length.'
+      : 'The last season this deal pays, plus one, read off the cap table.'} ${c.years}-year deal signed in ${c.signed}. Source: OverTheCap via nflverse. Option years and the franchise tag aren't modelled.">
     Free agent <b>${c.fa}</b>
-    <span>${c.years}yr signed ${c.signed}</span>
+    <span>through ${c.fa - 1} · ${c.years}yr signed ${c.signed}${c.approx ? ' · est' : ''}</span>
   </div>`;
 }
 
