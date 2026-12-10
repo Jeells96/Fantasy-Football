@@ -1191,6 +1191,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pl-wk.on { border-color:var(--accent); color:var(--accent); background:rgba(232,200,74,.1); }
 .pl-wk input { display:none; }
 .pl-note { margin:0 0 8px 2px; }
+.pl-sorts { margin-top:0; margin-bottom:7px; }
+.pl-sorts .seg-btn { flex:0 0 auto; padding:5px 8px; font-size:.56rem; letter-spacing:.3px; }
+.pl-stats { display:block; margin-top:3px; font-family:'DM Mono',monospace; font-size:.57rem;
+  line-height:1.45; color:var(--muted); }
+.pl-s.on { color:var(--accent); }
+.pl-sx { margin:0 4px; opacity:.45; }
 .pl-main { min-width:0; }
 .pl-name { cursor:pointer; }   /* the name itself is a .player-link, so it underlines like every other */
 .pl-meta { display:block; }
@@ -7674,18 +7680,59 @@ function liveBindSwipe() {
 const PL_POS = ['ALL', 'QB', 'RB', 'WR', 'TE', 'FLEX'];
 const PL_FLEX = { RB:1, WR:1, TE:1 };
 
+/* Every stat the browser can show and sort by. A counting stat is a total, and becomes a
+   per-game figure when the basis is per-week. A rate is always computed from the totals of
+   whatever weeks are in scope — an average of weekly averages would weight a three-target
+   game the same as a twelve-target one. */
+const PL_STATS = {
+  fpts:  { label:'FPTS', pts:true, dec:1 },
+  g:     { label:'G',    games:true, dec:0 },
+  cmp:   { label:'CMP',  key:'pass_cmp', dec:0 },
+  patt:  { label:'P.ATT', key:'pass_att', dec:0 },
+  pyd:   { label:'PASS YD', key:'pass_yd', dec:0 },
+  ptd:   { label:'PASS TD', key:'pass_td', dec:0 },
+  pint:  { label:'INT',  key:'pass_int', dec:0 },
+  car:   { label:'CAR',  key:'rush_att', dec:0 },
+  ruyd:  { label:'RUSH YD', key:'rush_yd', dec:0 },
+  rutd:  { label:'RUSH TD', key:'rush_td', dec:0 },
+  ypc:   { label:'YPC',  num:'rush_yd', den:'rush_att', dec:1 },
+  tgt:   { label:'TGT',  key:'rec_tgt', dec:0 },
+  rec:   { label:'REC',  key:'rec', dec:0 },
+  recyd: { label:'REC YD', key:'rec_yd', dec:0 },
+  rectd: { label:'REC TD', key:'rec_td', dec:0 },
+  ypt:   { label:'YPT',  num:'rec_yd', den:'rec_tgt', dec:1 },
+  ypr:   { label:'YPR',  num:'rec_yd', den:'rec', dec:1 }
+};
+
+// Which stats are worth showing for each position filter, in reading order.
+const PL_COLS = {
+  QB:   ['fpts','g','cmp','patt','pyd','ptd','pint','car','ruyd','rutd'],
+  RB:   ['fpts','g','car','ruyd','ypc','rutd','tgt','rec','recyd','ypr'],
+  WR:   ['fpts','g','tgt','rec','recyd','rectd','ypt','ypr','car','ruyd'],
+  TE:   ['fpts','g','tgt','rec','recyd','rectd','ypt','ypr'],
+  FLEX: ['fpts','g','tgt','rec','recyd','ypt','ypr','car','ruyd','ypc'],
+  ALL:  ['fpts','g','tgt','rec','recyd','ypt','ypr','car','ruyd','ypc','pyd','ptd']
+};
+function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
+
 function plState() {
   const s = state;
-  if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', sort:'value', weeks:null, weeksOpen:false };
+  if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', basis:'season', sort:'value',
+                              weeks:null, weeksOpen:false };
   return s.plOpts;
 }
 function plSet(k, v) {
   const o = plState();
   o[k] = v;
-  if (k === 'sort' && v === 'week' && !o.weeks) o.weeks = plAllWeeks();
+  if (k === 'basis' && v === 'week' && !o.weeks) o.weeks = plAllWeeks();
+  // A stat that doesn't apply to the new position filter can't stay selected.
+  if (k === 'pos' && o.sort !== 'value' && plCols().indexOf(o.sort) === -1) o.sort = 'value';
   renderPlayers();
-  if (o.sort === 'week') plEnsureWeeks();
-  if (o.sort === 'season') plEnsureSeason();
+}
+function plSortBy(stat) {
+  const o = plState();
+  o.sort = (o.sort === stat) ? 'value' : stat;
+  renderPlayers();
 }
 function plToggleWeeks() { plState().weeksOpen = !plState().weeksOpen; renderPlayers(); }
 function plAllWeeks() {
@@ -7700,9 +7747,8 @@ function plToggleWeek(w) {
   if (i >= 0) set.splice(i, 1); else set.push(w);
   o.weeks = set.sort((a, b) => a - b);
   renderPlayers();
-  plEnsureWeeks();
 }
-function plSetWeeks(all) { plState().weeks = all ? plAllWeeks() : []; renderPlayers(); plEnsureWeeks(); }
+function plSetWeeks(all) { plState().weeks = all ? plAllWeeks() : []; renderPlayers(); }
 
 async function plEnsureSeason() {
   const s = state;
@@ -7730,27 +7776,78 @@ async function plEnsureWeeks() {
   if (viewActive('league', 'players')) renderPlayerResults();
 }
 
-// What a player scored, under this league's rules, for whichever basis is selected.
-function plScore(pid) {
+/* The stat totals in scope, and how many games produced them: the whole season, or just
+   the weeks ticked. */
+function plTotals(pid) {
   const o = plState();
-  if (o.sort === 'season') {
+  if (o.basis !== 'week') {
     const st = (state.seasonStats || {})[pid];
-    return st ? livePlayPoints(st) : null;
+    return st ? { st: st, games: Number(st.gp) || 0 } : null;
   }
-  if (o.sort === 'week') {
-    const weeks = o.weeks || [];
-    let total = 0, n = 0, any = false;
-    weeks.forEach(w => {
-      const d = (state.weekAll || {})[w];
-      if (!d) return;                                     // not loaded yet
-      any = true;
-      const st = d[pid];
-      if (st && st.gp) { total += livePlayPoints(st); n++; }
-    });
-    if (!any) return null;
-    return n ? total / n : 0;
+  const weeks = o.weeks || [];
+  let any = false, games = 0;
+  const st = {};
+  weeks.forEach(w => {
+    const d = (state.weekAll || {})[w];
+    if (!d) return;
+    any = true;
+    const x = d[pid];
+    if (!x || !x.gp) return;
+    games++;
+    Object.keys(x).forEach(k => { st[k] = (Number(st[k]) || 0) + (Number(x[k]) || 0); });
+  });
+  if (!any) return null;
+  return { st: st, games: games };
+}
+
+// One stat for one player, on the current basis. Null when there's nothing behind it.
+function plStatValue(pid, key, tot) {
+  const def = PL_STATS[key];
+  if (!def) return null;
+  tot = tot !== undefined ? tot : plTotals(pid);
+  if (!tot) return null;
+  const perGame = plState().basis === 'week';
+  if (def.games) return tot.games;
+  if (def.num) {                                   // a rate, always from the totals
+    const den = Number(tot.st[def.den]) || 0;
+    // A rate off three carries isn't a rate, it's noise — and sorting by it put a
+    // practice-squad back above every starter. Rates need a floor that scales with how
+    // many weeks are in scope.
+    if (den < plRateFloor()) return null;
+    return (Number(tot.st[def.num]) || 0) / den;
   }
-  return null;
+  const raw = def.pts ? livePlayPoints(tot.st) : (Number(tot.st[def.key]) || 0);
+  if (!perGame) return raw;
+  return tot.games ? raw / tot.games : 0;
+}
+
+// The minimum attempts/targets/catches a rate needs before it's worth showing.
+function plWeeksInScope() {
+  const o = plState();
+  return o.basis === 'week' ? (o.weeks || []).length
+                            : Math.max(1, Math.min(MAX_WEEKS, currentNflWeek() - 1));
+}
+function plRateFloor() { return Math.max(8, Math.round(1.5 * plWeeksInScope())); }
+
+function plFmt(key, v) {
+  if (v == null) return '—';
+  const def = PL_STATS[key] || {};
+  const perGame = plState().basis === 'week' && !def.games && !def.num;
+  const dec = (def.dec == null) ? 0 : (perGame ? Math.max(def.dec, 1) : def.dec);
+  return v.toFixed(dec);
+}
+
+// The full line under a player's name: every stat shown for this position filter.
+function plStatLine(pid, tot) {
+  const o = plState();
+  const bits = [];
+  plCols().forEach(k => {
+    if (k === 'fpts') return;                      // already the headline figure
+    const v = plStatValue(pid, k, tot);
+    if (v == null || (!v && PL_STATS[k].dec === 0)) return;
+    bits.push(`<span class="pl-s ${o.sort === k ? 'on' : ''}">${plFmt(k, v)} ${PL_STATS[k].label}</span>`);
+  });
+  return bits.join('<span class="pl-sx">·</span>');
 }
 
 function renderPlayers() {
@@ -7769,18 +7866,26 @@ function renderPlayers() {
       ${chip('avail','all','All')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
     </div>
     <div class="subnav pl-filters">
-      ${chip('sort','value','Value')}${chip('sort','season','Season pts')}${chip('sort','week','Per week')}
-      ${o.sort === 'week' ? `<button class="seg-btn" onclick="plToggleWeeks()">${
+      ${chip('basis','season','Season')}${chip('basis','week','Per week')}
+      ${o.basis === 'week' ? `<button class="seg-btn" onclick="plToggleWeeks()">${
         o.weeks.length === plAllWeeks().length ? 'All weeks' : o.weeks.length + ' wk'} ▾</button>` : ''}
     </div>
-    ${o.sort === 'week' && o.weeksOpen ? `<div class="pl-weeks">
+    ${o.basis === 'week' && o.weeksOpen ? `<div class="pl-weeks">
         <div class="pl-weeks-head"><span class="tb-meta">Weeks counted</span>
           <button class="seg-btn" onclick="plSetWeeks(true)">Select all</button>
           <button class="seg-btn" onclick="plSetWeeks(false)">Clear all</button></div>
         <div class="pl-weeks-grid">${plAllWeeks().map(w => `<label class="pl-wk ${weeks.indexOf(w) >= 0 ? 'on' : ''}">
           <input type="checkbox" ${weeks.indexOf(w) >= 0 ? 'checked' : ''} onchange="plToggleWeek(${w})">${w}</label>`).join('')}</div>
       </div>` : ''}
-    ${o.sort === 'week' && !loadedAll ? `<div class="tb-meta pl-note">Loading the weeks you picked…</div>` : ''}
+    <div class="subnav pl-sorts">
+      <button class="seg-btn ${o.sort === 'value' ? 'active' : ''}" onclick="plSortBy('value')">Value</button>
+      ${plCols().map(k => `<button class="seg-btn ${o.sort === k ? 'active' : ''}"
+         onclick="plSortBy('${k}')">${PL_STATS[k].label}</button>`).join('')}
+    </div>
+    ${o.basis === 'week' && !loadedAll ? `<div class="tb-meta pl-note">Loading the weeks you picked…</div>` : ''}
+    ${PL_STATS[o.sort] && PL_STATS[o.sort].num
+      ? `<div class="tb-meta pl-note">${PL_STATS[o.sort].label} needs at least ${plRateFloor()} ${
+          o.sort === 'ypc' ? 'carries' : (o.sort === 'ypr' ? 'catches' : 'targets')} in the weeks counted.</div>` : ''}
     <div id="playerResults"></div>
     <div id="trendingWrap">
       <div class="section-label">Trending Across Sleeper (last 24h)</div>
@@ -7793,8 +7898,15 @@ function renderPlayers() {
 
   renderPlayerResults();
   loadTrending();
-  if (o.sort === 'season') plEnsureSeason();
-  if (o.sort === 'week') plEnsureWeeks();
+  // Stats are on every row now, so the season line is always needed, not only when
+  // sorting by it. Values load here too: without them buildValueModel falls back to a
+  // search-rank ordering, which is why the list used to show the wrong numbers until
+  // you touched a filter.
+  plEnsureSeason();
+  if (o.basis === 'week') plEnsureWeeks();
+  // loadValues returns immediately once they're in hand, so this is safe to call every time.
+  loadValues().then(() => { if (viewActive('league', 'players')) renderPlayerResults(); })
+              .catch(() => {});
 }
 
 function setPlayerSearch(v) {
@@ -7811,29 +7923,39 @@ function renderPlayerResults() {
   /* The pool is always listed — this is a browser now, not just a search box. The
      trending list is a waiver aid, so it steps aside as soon as you're searching or
      have narrowed the pool. */
-  const filtering = q.length >= 2 || o.pos !== 'ALL' || o.avail !== 'all' || o.sort !== 'value';
+  const filtering = q.length >= 2 || o.pos !== 'ALL' || o.avail !== 'all' ||
+                    o.sort !== 'value' || o.basis !== 'season';
   const trending = document.getElementById('trendingWrap');
   if (trending) trending.style.display = filtering ? 'none' : '';
 
   let M = null;
   try { M = buildValueModel(); } catch (e) {}
 
-  const matches = Object.keys(state.players)
-    .filter(pid => {
-      const p = state.players[pid];
-      if (!p || ['QB','RB','WR','TE'].indexOf(p.position) === -1) return false;
-      if (o.pos === 'FLEX') { if (!PL_FLEX[p.position]) return false; }
-      else if (o.pos !== 'ALL' && p.position !== o.pos) return false;
-      if (q && searchKey(p.full_name).indexOf(q) === -1) return false;
-      const owned = !!ownerOfPlayer(pid);
-      if (o.avail === 'rostered' && !owned) return false;
-      if (o.avail === 'free' && owned) return false;
-      if (o.sort !== 'value' && plScore(pid) == null) return false;
-      return true;
-    })
+  const pool = Object.keys(state.players).filter(pid => {
+    const p = state.players[pid];
+    if (!p || ['QB','RB','WR','TE'].indexOf(p.position) === -1) return false;
+    if (o.pos === 'FLEX') { if (!PL_FLEX[p.position]) return false; }
+    else if (o.pos !== 'ALL' && p.position !== o.pos) return false;
+    if (q && searchKey(p.full_name).indexOf(q) === -1) return false;
+    const owned = !!ownerOfPlayer(pid);
+    if (o.avail === 'rostered' && !owned) return false;
+    if (o.avail === 'free' && owned) return false;
+    return true;
+  });
+
+  // Totals once per player, then sort — plTotals walks every selected week, so calling
+  // it from inside a comparator would redo that work on every comparison.
+  const tots = {}, sortVal = {};
+  pool.forEach(pid => {
+    tots[pid] = plTotals(pid);
+    sortVal[pid] = o.sort === 'value' ? null : plStatValue(pid, o.sort, tots[pid]);
+  });
+
+  const matches = pool
+    .filter(pid => o.sort === 'value' || sortVal[pid] != null)
     .sort((a, b) => {
       if (o.sort !== 'value') {
-        const d = (plScore(b) || 0) - (plScore(a) || 0);
+        const d = (sortVal[b] || 0) - (sortVal[a] || 0);
         if (d) return d;
       }
       return M ? M.dynValue(b) - M.dynValue(a) : 0;
@@ -7841,27 +7963,32 @@ function renderPlayerResults() {
     .slice(0, 60);
 
   if (!matches.length) {
-    box.innerHTML = (o.sort === 'week' && !(o.weeks || []).length)
+    box.innerHTML = (o.basis === 'week' && !(o.weeks || []).length)
       ? '<div class="empty">No weeks selected — tick the weeks you want counted.</div>'
       : '<div class="empty">No players match.</div>';
     return;
   }
 
-  const label = o.sort === 'season' ? 'pts' : (o.sort === 'week' ? '/wk' : '');
+  const per = o.basis === 'week' ? '/g' : '';
   box.innerHTML = `<div class="roster-list">` + matches.map(pid => {
     const p = state.players[pid] || {};
     const pos = (p.position || '').toLowerCase();
     const owner = ownerOfPlayer(pid);
-    const sc = o.sort === 'value' ? null : plScore(pid);
+    const tot = tots[pid];
+    const sv = o.sort === 'value' ? null : sortVal[pid];
+    const head = sv != null
+      ? `${plFmt(o.sort, sv)} <span class="tb-meta">${PL_STATS[o.sort].label}${
+          PL_STATS[o.sort].games || PL_STATS[o.sort].num ? '' : per}</span>`
+      : (M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : '');
     return `<div class="roster-row pl-hit">
       <span class="pl-main">
         <span class="pos-badge pos-${pos}">${p.position || ''}</span>
         <b class="pl-name">${pLink(pid)}</b>${playerInjuryTag(pid)}
         <span class="tx-date pl-meta">${escHtml(p.team || 'FA')}${p.age ? ' · Age ' + p.age : ''} · ${
           owner ? teamLink(owner) : '<span class="pl-free">Free agent</span>'}</span>
+        <span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>
       </span>
-      <span class="tb-val">${sc != null ? sc.toFixed(1) + ' <span class="tb-meta">' + label + '</span>'
-        : (M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : '')}</span>
+      <span class="tb-val">${head}</span>
     </div>`;
   }).join('') + `</div>`;
 }
