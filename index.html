@@ -1185,6 +1185,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pl-weeks-head .seg-btn { flex:0 0 auto; border:1px solid var(--border); border-radius:7px;
   padding:3px 9px; font-size:.58rem; }
 .pl-weeks-grid { display:grid; grid-template-columns:repeat(9, 1fr); gap:4px; }
+.pl-weeks-grid.pl-years { grid-template-columns:repeat(5, 1fr); }
+.pl-years .pl-wk { font-size:.56rem; }
 .pl-wk { display:flex; align-items:center; justify-content:center; cursor:pointer;
   border:1px solid var(--border); border-radius:6px; padding:4px 0;
   font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted); }
@@ -7771,14 +7773,14 @@ const PL_COLS = {
   FLEX: ['fpts','fptsg'],
   ALL:  ['fpts','fptsg']
 };
-// Value, points and points per game ride on every row whatever the filter.
-const PL_HEADLINE = ['value', 'fpts', 'fptsg'];
+// Value, points, points per game and the contract year ride on every row.
+const PL_HEADLINE = ['value', 'fpts', 'fptsg', 'fa'];
 function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
 
 function plState() {
   const s = state;
   if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', basis:'season', sort:'fpts',
-                              weeks:null, weeksOpen:false };
+                              weeks:null, weeksOpen:false, years:null, yearsOpen:false };
   return s.plOpts;
 }
 function plSet(k, v) {
@@ -7786,14 +7788,41 @@ function plSet(k, v) {
   o[k] = v;
   if (k === 'basis' && v === 'week' && !o.weeks) o.weeks = plAllWeeks();
   // A stat that doesn't apply to the new position filter can't stay selected.
-  if (k === 'pos' && o.sort !== 'value' && plCols().indexOf(o.sort) === -1) o.sort = 'fpts';
+  // value and contract apply to every position, so only a position-specific stat can
+  // be invalidated by changing the filter.
+  if (k === 'pos' && ['value', 'fa'].indexOf(o.sort) === -1 &&
+      plCols().indexOf(o.sort) === -1) o.sort = 'fpts';
   renderPlayers();
 }
 function plSortBy(stat) {
   const o = plState();
   o.sort = (o.sort === stat) ? 'fpts' : stat;
+  if (o.sort === 'fa' && !o.years) o.years = plAllFaYears();
   renderPlayers();
 }
+
+/* Sorting by contract turns the list into "who is a free agent when", so it comes with a
+   year picker built the same way the week picker is. Years are taken from the data rather
+   than hardcoded, so the list can't drift out of date with the file. */
+function plAllFaYears() {
+  const fa = (_contracts && _contracts.fa) || {};
+  const set = {};
+  Object.keys(fa).forEach(k => set[fa[k][0]] = 1);
+  return Object.keys(set).map(Number).sort((a, b) => a - b);
+}
+function plToggleYearsOpen() { plState().yearsOpen = !plState().yearsOpen; renderPlayers(); }
+function plToggleYear(y) {
+  const o = plState();
+  y = Number(y);
+  const set = (o.years || plAllFaYears()).slice();
+  const i = set.indexOf(y);
+  if (i >= 0) set.splice(i, 1); else set.push(y);
+  o.years = set.sort((a, b) => a - b);
+  renderPlayers();
+}
+function plSetYears(all) { plState().years = all ? plAllFaYears() : []; renderPlayers(); }
+// The free-agency year for sorting and filtering; null when we have no contract for them.
+function plFaYear(pid) { const c = contractFor(pid); return c ? c.fa : null; }
 function plToggleWeeks() { plState().weeksOpen = !plState().weeksOpen; renderPlayers(); }
 function plAllWeeks() {
   const n = Math.max(1, Math.min(MAX_WEEKS, currentNflWeek()));
@@ -7943,7 +7972,19 @@ function renderPlayers() {
       <button class="seg-btn ${o.sort === 'value' ? 'active' : ''}" onclick="plSortBy('value')">Value</button>
       ${plCols().map(k => `<button class="seg-btn ${o.sort === k ? 'active' : ''}"
          onclick="plSortBy('${k}')">${PL_STATS[k].label}</button>`).join('')}
+      <button class="seg-btn ${o.sort === 'fa' ? 'active' : ''}" onclick="plSortBy('fa')">Contract</button>
+      ${o.sort === 'fa' ? `<button class="seg-btn" onclick="plToggleYearsOpen()">${
+        (o.years || []).length === plAllFaYears().length ? 'All years' : (o.years || []).length + ' yr'} ▾</button>` : ''}
     </div>
+    ${o.sort === 'fa' ? `<div class="pl-weeks">
+        <div class="pl-weeks-head"><span class="tb-meta">Free agent in</span>
+          <button class="seg-btn" onclick="plSetYears(true)">Select all</button>
+          <button class="seg-btn" onclick="plSetYears(false)">Clear all</button></div>
+        <div class="pl-weeks-grid pl-years">${plAllFaYears().map(y => `<label class="pl-wk ${
+          (o.years || []).indexOf(y) >= 0 ? 'on' : ''}">
+          <input type="checkbox" ${(o.years || []).indexOf(y) >= 0 ? 'checked' : ''}
+                 onchange="plToggleYear(${y})">${y}</label>`).join('')}</div>
+      </div>` : ''}
     ${o.basis === 'week' && !loadedAll ? `<div class="tb-meta pl-note">Loading the weeks you picked…</div>` : ''}
     ${PL_STATS[o.sort] && PL_STATS[o.sort].num
       ? `<div class="tb-meta pl-note">${PL_STATS[o.sort].label} needs at least ${plRateFloor()} ${
@@ -7969,6 +8010,12 @@ function renderPlayers() {
   // loadValues returns immediately once they're in hand, so this is safe to call every time.
   loadValues().then(() => { if (viewActive('league', 'players')) renderPlayerResults(); })
               .catch(() => {});
+  // The contract year is a column here, not only a line on a card.
+  if (!_contracts) loadContracts().then(() => {
+    if (!viewActive('league', 'players')) return;
+    if (plState().sort === 'fa' && !plState().years) plState().years = plAllFaYears();
+    renderPlayers();
+  }).catch(() => {});
 }
 
 function setPlayerSearch(v) {
@@ -8008,15 +8055,27 @@ function renderPlayerResults() {
   // Totals once per player, then sort — plTotals walks every selected week, so calling
   // it from inside a comparator would redo that work on every comparison.
   const tots = {}, sortVal = {};
+  const byFa = o.sort === 'fa';
+  const years = o.years || [];
   pool.forEach(pid => {
     tots[pid] = plTotals(pid);
-    sortVal[pid] = o.sort === 'value' ? null : plStatValue(pid, o.sort, tots[pid]);
+    sortVal[pid] = (o.sort === 'value' || byFa) ? null : plStatValue(pid, o.sort, tots[pid]);
   });
 
   const matches = pool
-    .filter(pid => o.sort === 'value' || sortVal[pid] != null)
+    .filter(pid => {
+      if (byFa) {
+        const y = plFaYear(pid);
+        return y != null && years.indexOf(y) !== -1;
+      }
+      return o.sort === 'value' || sortVal[pid] != null;
+    })
     .sort((a, b) => {
-      if (o.sort !== 'value') {
+      // Contracts read soonest-first: the question is who is available when.
+      if (byFa) {
+        const d = plFaYear(a) - plFaYear(b);
+        if (d) return d;
+      } else if (o.sort !== 'value') {
         const d = (sortVal[b] || 0) - (sortVal[a] || 0);
         if (d) return d;
       }
@@ -8027,7 +8086,9 @@ function renderPlayerResults() {
   if (!matches.length) {
     box.innerHTML = (o.basis === 'week' && !(o.weeks || []).length)
       ? '<div class="empty">No weeks selected — tick the weeks you want counted.</div>'
-      : '<div class="empty">No players match.</div>';
+      : (byFa && !years.length
+        ? '<div class="empty">No years selected — tick the years you want to see.</div>'
+        : '<div class="empty">No players match.</div>');
     return;
   }
 
@@ -8041,15 +8102,19 @@ function renderPlayerResults() {
        lit up. Sorting by a position stat lights that number in the line below instead,
        so the highlight always sits on the figure the order is built from. */
     const headline = PL_HEADLINE.map(k => {
-      let txt;
+      let txt, label;
       if (k === 'value') {
         const v = M ? M.dynValue(pid) : 0;
         txt = v ? Math.round(v).toLocaleString() : '—';
+        label = 'VALUE';
+      } else if (k === 'fa') {
+        const y = plFaYear(pid);
+        txt = y == null ? '—' : y;
+        label = 'FA';
       } else {
-        const v = plStatValue(pid, k, tot);
-        txt = plFmt(k, v);
+        txt = plFmt(k, plStatValue(pid, k, tot));
+        label = PL_STATS[k].label;
       }
-      const label = k === 'value' ? 'VALUE' : PL_STATS[k].label;
       return `<span class="pl-n ${o.sort === k ? 'on' : ''}"><b>${txt}</b> ${label}</span>`;
     }).join('');
 
