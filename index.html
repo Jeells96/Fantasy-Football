@@ -2760,20 +2760,71 @@ function openTeamCard(rosterId) {
 
    166 of the 782 have no cash table and fall back to the shortcut; those are flagged and
    the card calls them estimated. Nothing here models option years or the franchise tag. */
-const CONTRACTS_V = '2026-12-10b';
-let _contracts = null, _contractsTried = false;
+/* The contract file is encrypted, not merely hidden. There is no sign-in here —
+   SLEEPER_USERNAME is baked in, so the app treats every visitor as Jaren and a "who are
+   you" check would pass for the whole league. The page is public on GitHub Pages too, so
+   anything it can fetch in the clear, anyone can fetch in the clear. AES-GCM under a key
+   derived from the league passcode is what actually keeps this one to you: without the
+   passcode contracts.enc.json is noise. */
+const CONTRACTS_V = '2026-12-10c';
+const CONTRACTS_PASS_KEY = 'ff.faPass';
+let _contracts = null, _contractsTried = false, _contractsBlob = null;
+
+function faStoredPass() { try { return localStorage.getItem(CONTRACTS_PASS_KEY) || ''; } catch (e) { return ''; } }
+function faLocked() { return !_contracts; }
+
+function b64bytes(b64) {
+  const bin = atob(b64), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function faDecrypt(blob, pass) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name:'PBKDF2', salt: b64bytes(blob.salt), iterations: blob.iter, hash:'SHA-256' },
+    base, { name:'AES-GCM', length:256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv: b64bytes(blob.iv) },
+                                            key, b64bytes(blob.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
 async function loadContracts() {
-  if (_contracts || _contractsTried) return _contracts;
-  _contractsTried = true;
-  try {
-    /* Versioned, and NOT force-cache: force-cache serves a stored copy regardless of
-       age, so the first fetch of this file was pinned in the browser forever and a
-       corrected contracts.json never reached anyone. Bump CONTRACTS_V when regenerating
-       it — once a season. */
-    const r = await fetch('contracts.json?v=' + CONTRACTS_V);
-    _contracts = await r.json();
-  } catch (e) { _contracts = null; }
+  if (_contracts) return _contracts;
+  if (!_contractsBlob) {
+    if (_contractsTried) return null;
+    _contractsTried = true;
+    try {
+      const r = await fetch('contracts.enc.json?v=' + CONTRACTS_V);
+      _contractsBlob = await r.json();
+    } catch (e) { _contractsBlob = null; return null; }
+  }
+  const pass = faStoredPass();
+  if (!pass) return null;
+  try { _contracts = await faDecrypt(_contractsBlob, pass); }
+  catch (e) { _contracts = null; try { localStorage.removeItem(CONTRACTS_PASS_KEY); } catch (e2) {} }
   return _contracts;
+}
+
+// Unlocking is one passcode, remembered, and it re-renders whatever is on screen.
+async function faUnlock() {
+  const pass = window.prompt('Passcode to show contract years');
+  if (pass == null) return;
+  if (!_contractsBlob) { _contractsTried = false; await loadContracts(); }
+  if (!_contractsBlob) { toast('Could not load the contract file.', 'err'); return; }
+  try {
+    _contracts = await faDecrypt(_contractsBlob, String(pass).trim());
+  } catch (e) { toast('Incorrect passcode.', 'err'); return; }
+  try { localStorage.setItem(CONTRACTS_PASS_KEY, String(pass).trim()); } catch (e) {}
+  toast('Contract years unlocked.', 'ok');
+  if (viewActive('league', 'players')) renderPlayers();
+  if (state.playerCardPid) openPlayerCard(state.playerCardPid);
+}
+function faLock() {
+  _contracts = null;
+  try { localStorage.removeItem(CONTRACTS_PASS_KEY); } catch (e) {}
+  if (viewActive('league', 'players')) renderPlayers();
 }
 function contractFor(pid) {
   const p = state.players[String(pid)] || {};
@@ -2791,11 +2842,19 @@ function faSearchUrl(pid) {
     encodeURIComponent((p.full_name || '') + ' contract spotrac when does it expire');
 }
 function faLinkHtml(pid, text, cls) {
-  return `<a class="${cls || ''}" href="${faSearchUrl(pid)}" target="_blank" rel="noopener noreferrer"
+  /* Installed on a home screen, target="_blank" hands the link to a separate browser app.
+     Without it iOS opens an in-app sheet that closes back into this app, which is what
+     "stay in the browser I'm using" means there. In an ordinary tab the target still
+     gives a new tab rather than navigating away. */
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    || window.navigator.standalone === true;
+  const tgt = standalone ? '' : ' target="_blank" rel="noopener noreferrer"';
+  return `<a class="${cls || ''}" href="${faSearchUrl(pid)}"${tgt}
     title="Check this year on Google" onclick="event.stopPropagation()">${text}</a>`;
 }
 
 function contractLineHtml(pid) {
+  if (faLocked()) return '';
   const c = contractFor(pid);
   if (!c) return '';
   const season = Number((state.nflState && state.nflState.season) || 0);
@@ -7803,7 +7862,8 @@ const PL_COLS = {
   ALL:  ['fpts','fptsg']
 };
 // Value, points, points per game and the contract year ride on every row.
-const PL_HEADLINE = ['value', 'fpts', 'fptsg', 'fa'];
+const PL_HEADLINE_BASE = ['value', 'fpts', 'fptsg'];
+function plHeadline() { return faLocked() ? PL_HEADLINE_BASE : PL_HEADLINE_BASE.concat(['fa']); }
 function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
 
 function plState() {
@@ -7961,7 +8021,7 @@ function plStatLine(pid, tot) {
   const o = plState();
   const bits = [];
   plCols().forEach(k => {
-    if (PL_HEADLINE.indexOf(k) !== -1) return;     // already in the headline figures
+    if (plHeadline().indexOf(k) !== -1) return;    // already in the headline figures
     const v = plStatValue(pid, k, tot);
     if (v == null || (!v && PL_STATS[k].dec === 0)) return;
     bits.push(`<span class="pl-s ${o.sort === k ? 'on' : ''}">${plFmt(k, v)} ${PL_STATS[k].label}</span>`);
@@ -7983,10 +8043,12 @@ function renderPlayers() {
     <div class="subnav pl-filters">${PL_POS.map(x => chip('pos', x, x)).join('')}</div>
     <div class="subnav pl-filters">
       ${chip('avail','all','All')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
-      <button class="seg-btn ${(o.years || []).length ? 'active' : ''}" onclick="plToggleYearsOpen()">${
-        !(o.years || []).length ? 'FA yr' : (o.years.length === 1 ? 'FA ' + o.years[0] : 'FA ' + o.years.length + 'yr')} ▾</button>
+      ${faLocked()
+        ? `<button class="seg-btn" onclick="faUnlock()">FA yr 🔒</button>`
+        : `<button class="seg-btn ${(o.years || []).length ? 'active' : ''}" onclick="plToggleYearsOpen()">${
+        !(o.years || []).length ? 'FA yr' : (o.years.length === 1 ? 'FA ' + o.years[0] : 'FA ' + o.years.length + 'yr')} ▾</button>`}
     </div>
-    ${o.yearsOpen ? `<div class="pl-weeks">
+    ${o.yearsOpen && !faLocked() ? `<div class="pl-weeks">
         <div class="pl-weeks-head"><span class="tb-meta">Free agent in</span>
           <button class="seg-btn" onclick="plSetYears(true)">Select all</button>
           <button class="seg-btn" onclick="plSetYears(false)">Clear all</button></div>
@@ -7995,7 +8057,8 @@ function renderPlayers() {
           <input type="checkbox" ${(o.years || []).indexOf(y) >= 0 ? 'checked' : ''}
                  onchange="plToggleYear(${y})">${y}</label>`).join('')}</div>
         <div class="tb-meta" style="margin-top:6px">No year ticked means every player. The
-          years you tick narrow the list; sort it by anything you like.</div>
+          years you tick narrow the list; sort it by anything you like.
+          <button class="seg-btn" style="margin-left:6px" onclick="faLock()">Lock</button></div>
       </div>` : ''}
     <div class="subnav pl-filters">
       ${chip('basis','season','Season')}${chip('basis','week','Per week')}
@@ -8040,8 +8103,8 @@ function renderPlayers() {
   loadValues().then(() => { if (viewActive('league', 'players')) renderPlayerResults(); })
               .catch(() => {});
   // The contract year is a column here, not only a line on a card.
-  if (!_contracts) loadContracts().then(() => {
-    if (viewActive('league', 'players')) renderPlayers();
+  if (!_contracts && faStoredPass()) loadContracts().then(c => {
+    if (c && viewActive('league', 'players')) renderPlayers();
   }).catch(() => {});
 }
 
@@ -8083,7 +8146,7 @@ function renderPlayerResults() {
   // it from inside a comparator would redo that work on every comparison.
   const tots = {}, sortVal = {};
   if (o.sort === 'fa') o.sort = 'fpts';     // Contract is a filter now, never a sort
-  const years = o.years || [];
+  const years = faLocked() ? [] : (o.years || []);
   pool.forEach(pid => {
     tots[pid] = plTotals(pid);
     sortVal[pid] = o.sort === 'value' ? null : plStatValue(pid, o.sort, tots[pid]);
@@ -8124,7 +8187,7 @@ function renderPlayerResults() {
     /* Value, points and points per game on every row, with whichever one you sorted by
        lit up. Sorting by a position stat lights that number in the line below instead,
        so the highlight always sits on the figure the order is built from. */
-    const headline = PL_HEADLINE.map(k => {
+    const headline = plHeadline().map(k => {
       let txt, label;
       if (k === 'value') {
         const v = M ? M.dynValue(pid) : 0;
@@ -8141,7 +8204,7 @@ function renderPlayerResults() {
       return `<span class="pl-n ${o.sort === k ? 'on' : ''}"><b>${txt}</b> ${label}</span>`;
     }).join('');
 
-    const line = plCols().filter(k => PL_HEADLINE.indexOf(k) === -1).length
+    const line = plCols().filter(k => plHeadline().indexOf(k) === -1).length
       ? `<span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>`
       : '';
 
