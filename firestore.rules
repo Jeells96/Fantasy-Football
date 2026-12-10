@@ -1,0 +1,101 @@
+rules_version = '2';
+
+/*
+  Firestore rules for the Fantasy Football site.
+
+  Paste the whole file into Firebase console -> Firestore Database -> Rules -> Publish.
+
+  The site has no sign-in, so every visitor reaches Firestore as an unauthenticated
+  client. These rules therefore cannot say "only the commissioner may write" — what they
+  do is restrict writes to the three collections the app actually uses, in the shapes it
+  actually writes, with size caps, and deny everything else. That stops a stray script or
+  a mistyped collection name from filling the database, and keeps a single bad write from
+  being unbounded. It does not make the data private.
+
+  Collections:
+    leagueNotes   - the league notes board (created, edited, reordered, deleted in-app)
+    tradeGrades   - a frozen grade snapshot per trade, keyed by Sleeper trade id
+    leagueConfig  - one document, "main": per-team name overrides, release counters,
+                    and which teams have been claimed by a device
+*/
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- helpers ----------------------------------------------------------
+
+    function isStr(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    // A map with a bounded number of keys. Values are not constrained further: the
+    // three config maps hold numbers, strings and small objects respectively.
+    function boundedMap(m, maxKeys) {
+      return m is map && m.keys().size() <= maxKeys;
+    }
+
+    // ---- league notes -----------------------------------------------------
+
+    match /leagueNotes/{noteId} {
+      allow read: if true;
+
+      allow create: if request.resource.data.keys().hasOnly(
+                         ['header', 'description', 'order', 'createdAt', 'updatedAt'])
+                    && isStr(request.resource.data.header, 200)
+                    && isStr(request.resource.data.description, 20000)
+                    && request.resource.data.order is number;
+
+      // Editing a note rewrites header/description; reordering rewrites order. This
+      // caps the document instead of naming every key, so a note written by an older
+      // build of the site can still be edited.
+      allow update: if request.resource.data.keys().size() <= 12
+                    && (!('header' in request.resource.data)
+                        || isStr(request.resource.data.header, 200))
+                    && (!('description' in request.resource.data)
+                        || isStr(request.resource.data.description, 20000))
+                    && (!('order' in request.resource.data)
+                        || request.resource.data.order is number);
+
+      allow delete: if true;
+    }
+
+    // ---- frozen trade grades ---------------------------------------------
+
+    match /tradeGrades/{tradeId} {
+      allow read: if true;
+
+      // A snapshot of one trade's valuations. The field set changes as the grading
+      // model changes, so this caps the document rather than naming every key.
+      allow create, update: if request.resource.data.keys().size() <= 40
+                            && isStr(tradeId, 128);
+
+      allow delete: if true;
+    }
+
+    // ---- league config (identity + owner names) --------------------------
+
+    match /leagueConfig/{docId} {
+      allow read: if true;
+
+      // Exactly one document, with exactly these three maps. Each is keyed by roster
+      // id, so a league of any plausible size fits well inside the key caps.
+      allow create, update: if docId == 'main'
+                            && request.resource.data.keys().hasOnly(['gens', 'names', 'claims'])
+                            && (!('gens' in request.resource.data)
+                                || boundedMap(request.resource.data.gens, 64))
+                            && (!('names' in request.resource.data)
+                                || boundedMap(request.resource.data.names, 64))
+                            && (!('claims' in request.resource.data)
+                                || boundedMap(request.resource.data.claims, 64));
+
+      // Nothing in the app deletes this document.
+      allow delete: if false;
+    }
+
+    // ---- everything else --------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1890,8 +1890,16 @@ function normalizeName(name) {
   return String(name || '').trim().toLowerCase();
 }
 
+/* Which NFL season it is — not which calendar year. The two part company every January:
+   the 2026 season runs into January 2027, and a game log that defaulted to the calendar
+   year would have come up empty for the whole offseason. Sleeper's own state is the
+   authority once it has loaded; before that, January and February still belong to the
+   season that started the previous autumn. */
 function currentSeasonYear() {
-  return String(new Date().getFullYear());
+  const st = state && state.nflState;
+  if (st && st.season) return String(st.season);
+  const d = new Date();
+  return String(d.getFullYear() - (d.getMonth() < 2 ? 1 : 0));
 }
 
 async function fetchJSON(url) {
@@ -6339,12 +6347,32 @@ function bracketHtml(title, matches, isWinners) {
 
 /* ---------- matchups ---------- */
 
+/* The season every stat, projection and play is read for: the season of the league being
+   viewed, NOT the season the NFL happens to be in. Those are the same number for all but
+   a few weeks a year — but between January and the rollover to the new league, Sleeper's
+   /state/nfl has already flipped to the next season while this app is still showing the
+   finished one. Taking the NFL's season there would have put next season's (empty) stat
+   lines on last season's rosters: every FPTS zero, every FPTS/G a dash. */
+function statsSeason() {
+  const s = state;
+  return (s.league && s.league.season) || (s.nflState && s.nflState.season) || '';
+}
+
 function currentNflWeek() {
   const st = state.nflState;
 
   if (st && state.league && String(st.season) === String(state.league.season)) {
     const wk = parseInt(st.display_week || st.week, 10);
     if (wk >= 1 && wk <= MAX_WEEKS) return wk;
+  }
+
+  /* The NFL has moved on from the season this league played: its last scored week is as
+     far as it ever got, so that is its "current" week. Week 1 — what this used to
+     return — would have shown an empty week 1 of a season that had already finished. */
+  if (st && state.league && Number(state.league.season) < Number(st.season)) {
+    const ls = state.league.settings || {};
+    const leg = parseInt(ls.last_scored_leg != null ? ls.last_scored_leg : ls.leg, 10);
+    if (leg >= 1 && leg <= MAX_WEEKS) return leg;
   }
 
   return 1;
@@ -6748,7 +6776,7 @@ function txCardHtml(t) {
 async function loadScores(week) {
   const s = state;
   const r = await fetchGraphQL('{scores(sport:"nfl",season:"' +
-    ((s.nflState && s.nflState.season) || (s.league && s.league.season)) +
+    statsSeason() +
     '",season_type:"regular",week:' + week + '){game_id status metadata}}');
   const byTeam = {};
   const games = [];
@@ -6789,15 +6817,18 @@ async function loadScores(week) {
 
 async function loadWeekStats(week) {
   const s = state;
-  // Same staleness rule as the matchups: the live week's stat lines move, past weeks don't.
+  const season = statsSeason();
+  // Same staleness rule as the matchups: the live week's stat lines move, past weeks
+  // don't. The season is part of the match, so week 16 of one year can't answer for
+  // week 16 of another.
   if (s.weekStats && String(s.weekStats.week) === String(week) &&
+      String(s.weekStats.season) === String(season) &&
       !(weekIsLive(week) && Date.now() - (s.weekStats.at || 0) > LIVE_TTL_MS)) return s.weekStats;
   try {
-    const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
     const d = await fetchJSON(API + '/stats/nfl/regular/' + season + '/' + week);
-    if (s === state) s.weekStats = { week: String(week), byId: d || {}, at: Date.now() };
+    if (s === state) s.weekStats = { week: String(week), season: String(season), byId: d || {}, at: Date.now() };
   } catch (e) {
-    if (s === state) s.weekStats = { week: String(week), byId: {}, at: Date.now() };
+    if (s === state) s.weekStats = { week: String(week), season: String(season), byId: {}, at: Date.now() };
   }
   return s.weekStats;
 }
@@ -6876,16 +6907,17 @@ function gameLineFor(pid) {
    (bye, inactive, deep bench) simply contribute nothing. */
 async function loadProjections(week) {
   const s = state;
+  const season = statsSeason();
   if (s.projections && String(s.projections.week) === String(week) &&
+      String(s.projections.season) === String(season) &&
       !(weekIsLive(week) && Date.now() - (s.projections.at || 0) > 60000)) return s.projections;
   if (s.projectionsLoading) return null;
   s.projectionsLoading = true;
   try {
-    const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
     const d = await fetchJSON(API + '/projections/nfl/regular/' + season + '/' + week);
-    if (s === state) s.projections = { week: String(week), byId: d || {}, at: Date.now() };
+    if (s === state) s.projections = { week: String(week), season: String(season), byId: d || {}, at: Date.now() };
   } catch (e) {
-    if (s === state) s.projections = { week: String(week), byId: {}, at: Date.now() };
+    if (s === state) s.projections = { week: String(week), season: String(season), byId: {}, at: Date.now() };
   }
   s.projectionsLoading = false;
   return s.projections;
@@ -7214,7 +7246,9 @@ function liveNamesFromDesc(desc) {
 
 async function liveFetchPlays() {
   const st = state.nflState || {};
-  const season = String(st.season || (state.league && state.league.season) || '');
+  // The league's season, so the feed, the week's stat lines and the matchups it is read
+  // against all describe the same week of the same season.
+  const season = String(statsSeason() || '');
   const type = String(st.season_type || 'regular');
   const wk = currentNflWeek();
   if (!season) return [];
@@ -8031,8 +8065,14 @@ function plSetYears(all) { plState().years = all ? plAllFaYears() : []; renderPl
 // The free-agency year for sorting and filtering; null when we have no contract for them.
 function plFaYear(pid) { const c = contractFor(pid); return c ? c.fa : null; }
 function plToggleWeeks() { plState().weeksOpen = !plState().weeksOpen; renderPlayers(); }
+/* Which weeks "all weeks" means. During a season it stops at the week being played —
+   there is nothing after it. For a season the NFL has finished, it is the whole schedule,
+   so that ticking every week adds up to the same total the season basis shows; stopping
+   at the league's last scored week left the two bases disagreeing by weeks 17-18. */
 function plAllWeeks() {
-  const n = Math.max(1, Math.min(MAX_WEEKS, currentNflWeek()));
+  const st = state.nflState, lg = state.league;
+  const finished = st && lg && Number(lg.season) < Number(st.season);
+  const n = finished ? MAX_WEEKS : Math.max(1, Math.min(MAX_WEEKS, currentNflWeek()));
   return Array.from({ length: n }, (_, i) => i + 1);
 }
 function plToggleWeek(w) {
@@ -8048,9 +8088,13 @@ function plSetWeeks(all) { plState().weeks = all ? plAllWeeks() : []; renderPlay
 
 async function plEnsureSeason() {
   const s = state;
+  const season = statsSeason();
+  // Stamped with the season behind it: switching to another season's league must not
+  // leave the old totals in place, since nothing else about them says which year they are.
+  if (s.seasonStats && String(s.seasonStatsFor) !== String(season)) s.seasonStats = null;
   if (s.seasonStats || s.seasonStatsLoading) return;
   s.seasonStatsLoading = true;
-  const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+  s.seasonStatsFor = season;
   try { s.seasonStats = await fetchJSON(API + '/stats/nfl/regular/' + season) || {}; }
   catch (e) { s.seasonStats = {}; }
   s.seasonStatsLoading = false;
@@ -8060,8 +8104,10 @@ async function plEnsureSeason() {
 async function plEnsureWeeks() {
   const s = state;
   const want = plState().weeks || [];
-  if (!s.weekAll) s.weekAll = {};
-  const season = (s.nflState && s.nflState.season) || (s.league && s.league.season);
+  const season = statsSeason();
+  // Keyed by week number alone, so the season it came from has to be checked explicitly.
+  if (s.weekAll && String(s.weekAllFor) !== String(season)) s.weekAll = null;
+  if (!s.weekAll) { s.weekAll = {}; s.weekAllFor = season; }
   const missing = want.filter(w => s.weekAll[w] === undefined);
   if (!missing.length) return;
   missing.forEach(w => { s.weekAll[w] = null; });        // in flight
