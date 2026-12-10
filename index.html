@@ -2911,18 +2911,14 @@ function contractFor(pid) {
    out to a search that settles it. */
 function faSearchUrl(pid) {
   const p = state.players[String(pid)] || {};
-  return 'https://www.google.com/search?q=' +
-    encodeURIComponent((p.full_name || '') + ' contract spotrac when does it expire');
+  const q = encodeURIComponent((p.full_name || '') + ' contract spotrac when does it expire');
+  return 'https://www.google.com/search?q=' + q +
+    '&ie=UTF-8&oe=UTF-8&hl=en&client=safari&safe=active&iga=1&utm_campaign=safari_share_1';
 }
 function faLinkHtml(pid, text, cls) {
-  /* Installed on a home screen, target="_blank" hands the link to a separate browser app.
-     Without it iOS opens an in-app sheet that closes back into this app, which is what
-     "stay in the browser I'm using" means there. In an ordinary tab the target still
-     gives a new tab rather than navigating away. */
-  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-    || window.navigator.standalone === true;
-  const tgt = standalone ? '' : ' target="_blank" rel="noopener noreferrer"';
-  return `<a class="${cls || ''}" href="${faSearchUrl(pid)}"${tgt}
+  /* A plain same-tab link: no target, so the page loads in whatever browser is already
+     showing this app rather than being handed to a separate browser app. */
+  return `<a class="${cls || ''}" href="${faSearchUrl(pid)}"
     title="Check this year on Google" onclick="event.stopPropagation()">${text}</a>`;
 }
 
