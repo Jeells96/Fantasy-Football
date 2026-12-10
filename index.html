@@ -1505,6 +1505,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pc-owner span { font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
   text-transform:uppercase; color:var(--accent); }
 .pc-owner:active { background:rgba(255,255,255,.09); }
+.pc-contract { margin-top:6px; font-family:'DM Mono',monospace; font-size:.62rem;
+  color:var(--muted); }
+.pc-contract b { color:var(--text); font-size:.74rem; }
+.pc-contract.soon b { color:var(--accent); }
+.pc-contract span { margin-left:6px; font-size:.54rem; opacity:.75; }
 .pc-aspick { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:.5px;
   text-transform:uppercase; color:var(--accent); margin:0 0 4px 2px; }
 .pc-rating { background:rgba(0,0,0,.2); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:8px; display:inline-block; min-width:220px; }
@@ -2729,6 +2734,48 @@ function openTeamCard(rosterId) {
   `;
 
   document.body.classList.add('modal-open');
+}
+
+/* ---------- contract / free-agency year ----------
+   Sleeper carries no contract data at all — its only contract-adjacent field is
+   years_exp, which is experience. This comes from nflverse's historical_contracts, which
+   is OverTheCap's data; contracts.json in this repo is that file reduced to one line per
+   skill player. It joins on name + position rather than on an id: nflverse publishes
+   gsis_id, but Sleeper fills gsis_id for only 57 of the 334 players on this league's
+   rosters, where name + position matched 322 of them with no ambiguity.
+
+   The year is DERIVED as year_signed + years, so it is the first season the player is
+   not under contract. That reading can be a year out on an extension signed before the
+   previous deal ran out, and it knows nothing about voidable years, option years or the
+   franchise tag — so the card says where the number comes from. */
+let _contracts = null, _contractsTried = false;
+async function loadContracts() {
+  if (_contracts || _contractsTried) return _contracts;
+  _contractsTried = true;
+  try {
+    const r = await fetch('contracts.json', { cache: 'force-cache' });
+    _contracts = await r.json();
+  } catch (e) { _contracts = null; }
+  return _contracts;
+}
+function contractFor(pid) {
+  const p = state.players[String(pid)] || {};
+  if (!_contracts || !_contracts.fa || !p.full_name || !p.position) return null;
+  const k = String(p.full_name).toLowerCase()
+    .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/[^a-z]/g, '') + '|' + p.position;
+  const row = _contracts.fa[k];
+  return row ? { fa: row[0], signed: row[1], years: row[2] } : null;
+}
+function contractLineHtml(pid) {
+  const c = contractFor(pid);
+  if (!c) return '';
+  const season = Number((state.nflState && state.nflState.season) || 0);
+  const expiring = season && c.fa <= season + 1;
+  return `<div class="pc-contract ${expiring ? 'soon' : ''}"
+    title="Derived from a ${c.years}-year deal signed in ${c.signed}. Source: OverTheCap via nflverse. Voidable years, options and the franchise tag aren't modelled.">
+    Free agent <b>${c.fa}</b>
+    <span>${c.years}yr signed ${c.signed}</span>
+  </div>`;
 }
 
 /* Open a roster's page from anywhere. It's a visit, not a change of identity: the
@@ -5607,6 +5654,7 @@ async function openPlayerCard(pid) {
   state.playerCardSeason = state.playerCardSeason || gameLogSeasons()[0];
 
   try {
+    await loadContracts();
     await loadValues();
     await loadTradeHistory();
     await ensureFrozenGrades();
@@ -5649,6 +5697,7 @@ function playerCardHtml(pid) {
         ${holder
           ? `<button class="pc-owner" onclick="openTeamPage('${holder}')">${avatarHtml(holder, 16)} ${escHtml(teamName(holder))} <span>view team</span></button>`
           : '<div class="tb-meta">Free agent</div>'}
+        ${contractLineHtml(pid)}
       </div>
     </div>
     <details class="pc-rating"${breakdown ? '' : ' open'}>
