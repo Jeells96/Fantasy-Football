@@ -1515,6 +1515,27 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .fa-link { color:inherit; text-decoration:underline; text-decoration-color:rgba(232,200,74,.45);
   text-underline-offset:2px; }
 .pl-n .fa-link { color:inherit; }
+/* first-visit identity picker */
+.who-wrap { display:flex; justify-content:center; padding:10px 0 30px; }
+.who-card { width:100%; max-width:420px; background:var(--card); border:1px solid var(--border);
+  border-radius:14px; padding:16px; }
+.who-card h2 { font-family:'Bebas Neue',sans-serif; font-size:1.5rem; letter-spacing:1.5px; }
+.who-card p { margin:6px 0 12px; line-height:1.4; }
+.who-list { display:flex; flex-direction:column; gap:7px; }
+.who-row { display:flex; align-items:center; gap:10px; width:100%; cursor:pointer;
+  background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:10px;
+  color:var(--text); font-family:'DM Sans',sans-serif; font-size:.95rem; padding:9px 12px; text-align:left; }
+.who-row:active { background:rgba(255,255,255,.09); }
+body.who-asking .bottom-nav, body.who-asking .header { display:none; }
+
+/* commissioner panel */
+.adm-list { display:flex; flex-direction:column; gap:7px; }
+.adm-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px;
+  align-items:center; }
+.adm-name { padding:7px 9px; font-size:.84rem; }
+.adm-row .edit-btn { padding:6px 10px; font-size:.62rem; }
+.adm-dim { opacity:.45; }
+.adm-state { grid-column:1 / -1; font-size:.58rem; margin:-2px 0 4px 2px; }
 .pc-aspick { font-family:'DM Mono',monospace; font-size:.62rem; letter-spacing:.5px;
   text-transform:uppercase; color:var(--accent); margin:0 0 4px 2px; }
 .pc-rating { background:rgba(0,0,0,.2); border:1px solid var(--border); border-radius:10px; padding:12px 16px; margin-bottom:8px; display:inline-block; min-width:220px; }
@@ -1758,6 +1779,9 @@ function setMyTeam(rid) {
 // Team Analyzer, and the first team in the Trade Builder.
 function myRosterId() {
   const has = rid => state.rosters.some(r => String(r.roster_id) === String(rid));
+  // Whoever this device said it was, first.
+  const who = whoAmI();
+  if (who) return String(who.rid);
   // The Sleeper account this app is built around is the source of truth. A stored value is
   // only a fallback for when that lookup fails — it used to win, so opening someone else's
   // roster in My Team quietly reassigned who "you" were for the whole app.
@@ -1847,6 +1871,8 @@ function freshState() {
       try { Object.keys(d).forEach(k => { const v = localStorage.getItem('ff.sub.' + k); if (v) d[k] = v; }); } catch(e) {}
       return d;
     })(),
+    identity:null,
+    cfg:{ gens:{}, names:{}, claims:{} },
     notesUnlocked:false,
     editingNoteId:null,
     notes:[],
@@ -2006,6 +2032,14 @@ async function init() {
     if (league.total_rosters) headerBits.push(league.total_rosters + ' Teams');
     document.getElementById('leagueName').textContent = headerBits.join(' · ');
 
+    // Who is this device? Asked once, then remembered; a release from Settings sends
+    // them back here.
+    await loadLeagueConfig();
+    if (s !== state) return;
+    state.identity = readWho();
+    renderNav();
+    if (!whoAmI()) { askWho(); return; }
+
     // Route through showTab so a stale/renamed tab saved by an older build is validated,
     // and the bottom bar + segmented control are painted before the view renders.
     showTab(state.activeTab);
@@ -2159,7 +2193,93 @@ function renderTab() {
 /* ---------- shared team helpers ---------- */
 
 function teamName(rosterId) {
-  return state.ownerMap[String(rosterId)] || 'Roster ' + rosterId;
+  const over = (state.cfg && state.cfg.names) ? state.cfg.names[String(rosterId)] : null;
+  return over || state.ownerMap[String(rosterId)] || 'Roster ' + rosterId;
+}
+
+/* ---------- who is using this device ----------
+   Everyone loads the same page, so the app has to be told who it's talking to. On a
+   device's first visit it asks, once, and remembers. There is deliberately no way to
+   change the answer from inside the app: a team is released from Settings, which bumps
+   that roster's generation in the shared config, and any device still holding the old
+   generation is asked again next time it loads. */
+const WHO_KEY = 'ff.who';
+const CFG_DOC_ID = 'main';
+const CFG_COLLECTION = 'leagueConfig';
+
+function readWho() {
+  try { return JSON.parse(localStorage.getItem(WHO_KEY) || 'null'); } catch (e) { return null; }
+}
+function writeWho(rid, gen) {
+  try { localStorage.setItem(WHO_KEY, JSON.stringify({ rid: String(rid), gen: Number(gen) || 0 })); } catch (e) {}
+}
+function cfgGen(rid) { return Number(((state.cfg || {}).gens || {})[String(rid)] || 0); }
+
+async function loadLeagueConfig() {
+  let data = {};
+  try {
+    const d = await db.collection(CFG_COLLECTION).doc(CFG_DOC_ID).get();
+    if (d.exists) data = d.data() || {};
+  } catch (e) {}
+  data.gens = data.gens || {};
+  data.names = data.names || {};
+  data.claims = data.claims || {};
+  state.cfg = data;
+  return data;
+}
+async function saveLeagueConfig() {
+  await db.collection(CFG_COLLECTION).doc(CFG_DOC_ID).set(state.cfg);
+}
+
+// The identity this device holds, or null when it needs to be asked.
+function whoAmI() {
+  const w = state.identity;
+  if (!w) return null;
+  if (!state.rosters.some(r => String(r.roster_id) === String(w.rid))) return null;
+  if (w.gen !== cfgGen(w.rid)) return null;        // released by the commissioner
+  return w;
+}
+// Jaren's roster, found by the Sleeper account the app is built around rather than by name.
+function adminRosterId() {
+  const r = state.myUserId && state.rosters.find(x => String(x.owner_id) === String(state.myUserId));
+  return r ? String(r.roster_id) : '';
+}
+function isAdmin() {
+  const w = whoAmI();
+  return !!(w && adminRosterId() && String(w.rid) === adminRosterId());
+}
+
+function identityPickerHtml() {
+  const rows = state.rosters.map(r => String(r.roster_id))
+    .sort((a, b) => teamName(a).localeCompare(teamName(b)))
+    .map(rid => `<button class="who-row" onclick="claimIdentity('${rid}')">
+      ${avatarHtml(rid, 26)}<span>${escHtml(teamName(rid))}</span></button>`).join('');
+  return `<div class="who-wrap">
+    <div class="who-card">
+      <h2>Who are you?</h2>
+      <p class="tb-meta">Pick your team. This device will remember it, and it can't be
+        changed from here — ask Jaren if you need it moved.</p>
+      <div class="who-list">${rows}</div>
+    </div>
+  </div>`;
+}
+
+async function claimIdentity(rid) {
+  const gen = cfgGen(rid);
+  writeWho(rid, gen);
+  state.identity = { rid: String(rid), gen: gen };
+  try {
+    state.cfg.claims[String(rid)] = { at: new Date().toISOString(), gen: gen };
+    await saveLeagueConfig();
+  } catch (e) {}
+  document.body.classList.remove('who-asking');
+  showTab(state.activeTab);
+}
+
+// Shown instead of the app until the question is answered.
+function askWho() {
+  document.body.classList.add('who-asking');
+  document.getElementById('mainContent').innerHTML = identityPickerHtml();
 }
 
 function avatarHtml(rosterId, size) {
@@ -2760,72 +2880,25 @@ function openTeamCard(rosterId) {
 
    166 of the 782 have no cash table and fall back to the shortcut; those are flagged and
    the card calls them estimated. Nothing here models option years or the franchise tag. */
-/* The contract file is encrypted, not merely hidden. There is no sign-in here —
-   SLEEPER_USERNAME is baked in, so the app treats every visitor as Jaren and a "who are
-   you" check would pass for the whole league. The page is public on GitHub Pages too, so
-   anything it can fetch in the clear, anyone can fetch in the clear. AES-GCM under a key
-   derived from the league passcode is what actually keeps this one to you: without the
-   passcode contracts.enc.json is noise. */
-const CONTRACTS_V = '2026-12-10c';
-const CONTRACTS_PASS_KEY = 'ff.faPass';
-let _contracts = null, _contractsTried = false, _contractsBlob = null;
-
-function faStoredPass() { try { return localStorage.getItem(CONTRACTS_PASS_KEY) || ''; } catch (e) { return ''; } }
-function faLocked() { return !_contracts; }
-
-function b64bytes(b64) {
-  const bin = atob(b64), out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-async function faDecrypt(blob, pass) {
-  const enc = new TextEncoder();
-  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
-  const key = await crypto.subtle.deriveKey(
-    { name:'PBKDF2', salt: b64bytes(blob.salt), iterations: blob.iter, hash:'SHA-256' },
-    base, { name:'AES-GCM', length:256 }, false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv: b64bytes(blob.iv) },
-                                            key, b64bytes(blob.data));
-  return JSON.parse(new TextDecoder().decode(plain));
-}
+/* Contract years are Jaren's alone — the identity this device picked decides it. This is
+   a fun site for a league of friends, not a vault: the file is plain and anyone who goes
+   looking can read it. The point is simply that nobody else sees the feature. */
+const CONTRACTS_V = '2026-12-10d';
+let _contracts = null, _contractsTried = false;
+function faLocked() { return !isAdmin() || !_contracts; }
 
 async function loadContracts() {
-  if (_contracts) return _contracts;
-  if (!_contractsBlob) {
-    if (_contractsTried) return null;
-    _contractsTried = true;
-    try {
-      const r = await fetch('contracts.enc.json?v=' + CONTRACTS_V);
-      _contractsBlob = await r.json();
-    } catch (e) { _contractsBlob = null; return null; }
-  }
-  const pass = faStoredPass();
-  if (!pass) return null;
-  try { _contracts = await faDecrypt(_contractsBlob, pass); }
-  catch (e) { _contracts = null; try { localStorage.removeItem(CONTRACTS_PASS_KEY); } catch (e2) {} }
+  if (_contracts || _contractsTried) return _contracts;
+  if (!isAdmin()) return null;
+  _contractsTried = true;
+  try {
+    // Versioned rather than force-cached: force-cache pinned the first copy forever.
+    const r = await fetch('contracts.json?v=' + CONTRACTS_V);
+    _contracts = await r.json();
+  } catch (e) { _contracts = null; }
   return _contracts;
 }
 
-// Unlocking is one passcode, remembered, and it re-renders whatever is on screen.
-async function faUnlock() {
-  const pass = window.prompt('Passcode to show contract years');
-  if (pass == null) return;
-  if (!_contractsBlob) { _contractsTried = false; await loadContracts(); }
-  if (!_contractsBlob) { toast('Could not load the contract file.', 'err'); return; }
-  try {
-    _contracts = await faDecrypt(_contractsBlob, String(pass).trim());
-  } catch (e) { toast('Incorrect passcode.', 'err'); return; }
-  try { localStorage.setItem(CONTRACTS_PASS_KEY, String(pass).trim()); } catch (e) {}
-  toast('Contract years unlocked.', 'ok');
-  if (viewActive('league', 'players')) renderPlayers();
-  if (state.playerCardPid) openPlayerCard(state.playerCardPid);
-}
-function faLock() {
-  _contracts = null;
-  try { localStorage.removeItem(CONTRACTS_PASS_KEY); } catch (e) {}
-  if (viewActive('league', 'players')) renderPlayers();
-}
 function contractFor(pid) {
   const p = state.players[String(pid)] || {};
   if (!_contracts || !_contracts.fa || !p.full_name || !p.position) return null;
@@ -8043,9 +8116,7 @@ function renderPlayers() {
     <div class="subnav pl-filters">${PL_POS.map(x => chip('pos', x, x)).join('')}</div>
     <div class="subnav pl-filters">
       ${chip('avail','all','All')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
-      ${faLocked()
-        ? `<button class="seg-btn" onclick="faUnlock()">FA yr 🔒</button>`
-        : `<button class="seg-btn ${(o.years || []).length ? 'active' : ''}" onclick="plToggleYearsOpen()">${
+      ${faLocked() ? '' : `<button class="seg-btn ${(o.years || []).length ? 'active' : ''}" onclick="plToggleYearsOpen()">${
         !(o.years || []).length ? 'FA yr' : (o.years.length === 1 ? 'FA ' + o.years[0] : 'FA ' + o.years.length + 'yr')} ▾</button>`}
     </div>
     ${o.yearsOpen && !faLocked() ? `<div class="pl-weeks">
@@ -8058,7 +8129,7 @@ function renderPlayers() {
                  onchange="plToggleYear(${y})">${y}</label>`).join('')}</div>
         <div class="tb-meta" style="margin-top:6px">No year ticked means every player. The
           years you tick narrow the list; sort it by anything you like.
-          <button class="seg-btn" style="margin-left:6px" onclick="faLock()">Lock</button></div>
+</div>
       </div>` : ''}
     <div class="subnav pl-filters">
       ${chip('basis','season','Season')}${chip('basis','week','Per week')}
@@ -8103,7 +8174,7 @@ function renderPlayers() {
   loadValues().then(() => { if (viewActive('league', 'players')) renderPlayerResults(); })
               .catch(() => {});
   // The contract year is a column here, not only a line on a card.
-  if (!_contracts && faStoredPass()) loadContracts().then(c => {
+  if (!_contracts && isAdmin()) loadContracts().then(c => {
     if (c && viewActive('league', 'players')) renderPlayers();
   }).catch(() => {});
 }
@@ -8735,6 +8806,61 @@ function newsDate(ts) {
 
 /* ---------- settings ---------- */
 
+/* ---------- commissioner panel ----------
+   Only Jaren sees this. Releasing a team bumps that roster's generation in the shared
+   config, which is the one thing a device can't argue with: the next load sees a
+   generation it doesn't hold and asks who they are again. Renaming writes an override
+   used everywhere a team is named, for when someone takes a roster over. */
+function adminPanelHtml() {
+  if (!isAdmin()) return '';
+  const cfg = state.cfg || { gens:{}, names:{}, claims:{} };
+  const rows = state.rosters.map(r => String(r.roster_id))
+    .sort((a, b) => teamName(a).localeCompare(teamName(b)))
+    .map(rid => {
+      const claim = (cfg.claims || {})[rid];
+      const held = claim && Number(claim.gen) === cfgGen(rid);
+      const when = held && claim.at ? new Date(claim.at).toLocaleDateString(undefined,
+        { month:'short', day:'numeric', year:'numeric' }) : '';
+      return `<div class="adm-row">
+        <input class="settings-input adm-name" id="admName-${rid}" value="${escHtml(teamName(rid))}"
+               aria-label="Team owner name">
+        <button class="edit-btn" onclick="adminRename('${rid}')">Save</button>
+        <button class="edit-btn ${held ? '' : 'adm-dim'}" onclick="adminRelease('${rid}')"
+          ${held ? '' : 'disabled'}>Release</button>
+        <span class="tb-meta adm-state">${held ? 'claimed ' + escHtml(when) : 'not claimed'}</span>
+      </div>`;
+    }).join('');
+  return `<div class="detail-title">Teams &amp; devices</div>
+    <div class="hint">Rename an owner, or release a team so whoever is using it has to say
+      who they are again next time they open the site.</div>
+    <div class="adm-list">${rows}</div>`;
+}
+
+async function adminRename(rid) {
+  if (!isAdmin()) return;
+  const el = document.getElementById('admName-' + rid);
+  const name = (el && el.value || '').trim();
+  if (!name) { toast('Name can\'t be empty.', 'err'); return; }
+  state.cfg.names[String(rid)] = name;
+  try { await saveLeagueConfig(); toast('Renamed to ' + name + '.', 'ok'); }
+  catch (e) { toast('Could not save: ' + e.message, 'err'); return; }
+  renderSettings();
+}
+
+async function adminRelease(rid) {
+  if (!isAdmin()) return;
+  if (!confirm('Release ' + teamName(rid) + '? Whoever is using that team will be asked who they are next time they open the site.')) return;
+  state.cfg.gens[String(rid)] = cfgGen(rid) + 1;
+  delete state.cfg.claims[String(rid)];
+  try { await saveLeagueConfig(); }
+  catch (e) { toast('Could not save: ' + e.message, 'err'); return; }
+  // Releasing your own team means this device has to answer the question too.
+  const w = state.identity;
+  if (w && String(w.rid) === String(rid)) { state.identity = null; toast('Released.', 'ok'); askWho(); return; }
+  toast('Released ' + teamName(rid) + '.', 'ok');
+  renderSettings();
+}
+
 function scoringLabel() {
   const s = state.league && state.league.scoring_settings;
   if (!s || s.rec == null) return '';
@@ -8777,6 +8903,7 @@ function renderSettings() {
   const html = `
     <div class="settings-panel" style="margin-top:0;">
       <h2>Settings</h2>
+      ${adminPanelHtml()}
 
       <div class="detail-title">Sleeper League ID</div>
       <div class="hint">The site follows whatever league ID you save here — it's stored on this device, so the website travels with you. Paste a new ID any time your league changes.</div>
