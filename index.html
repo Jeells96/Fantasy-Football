@@ -1542,12 +1542,15 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .pc-news .news-story + .news-story { border-top:1px solid rgba(255,255,255,.07); }
 .pc-news-wait { padding:14px 0; }
 .ms-age { font-size:10px; font-weight:700; color:var(--muted); vertical-align:1px; }
-.tx-now-btn { margin-left:auto; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14);
-  color:var(--muted); border-radius:999px; padding:3px 10px; font-size:10px; font-weight:700;
-  letter-spacing:.04em; text-transform:uppercase; cursor:pointer; white-space:nowrap; }
-.tx-now-btn.on { background:rgba(74,157,232,.16); border-color:rgba(74,157,232,.5); color:var(--accent2); }
+.tx-seg { margin-left:auto; display:inline-flex; background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.12); border-radius:999px; padding:2px; gap:2px; }
+.tx-seg-b { background:none; border:0; color:var(--muted); border-radius:999px; padding:3px 9px;
+  font-size:10px; font-weight:700; letter-spacing:.03em; text-transform:uppercase;
+  cursor:pointer; white-space:nowrap; font-family:inherit; }
+.tx-seg-b.on { background:rgba(74,157,232,.2); color:var(--accent2);
+  box-shadow:inset 0 0 0 1px rgba(74,157,232,.45); }
 .tx-then { font-size:10px; color:var(--muted); font-weight:600; }
-.tx-now-total { color:var(--accent2); }
+.tx-other-total { color:var(--muted); }
 .tx-aged { margin-top:4px; font-size:11px; color:var(--muted); }
 .tx-aged b.pos { color:var(--green); }
 .tx-aged b.neg { color:var(--danger); }
@@ -5435,12 +5438,19 @@ function computeTradeSides(tr, becameMode, M, th) {
 // Read all frozen snapshots from Firestore into state (once, best-effort).
 async function loadFrozenGrades() {
   if (state.frozenGradesLoaded) return state.frozenGrades;
-  const map = {};
+  const map = {}, pend = {};
   try {
     const snap = await db.collection(TRADE_GRADES_COLLECTION).get();
-    snap.docs.forEach(doc => { map[doc.id] = doc.data(); });
+    snap.docs.forEach(doc => {
+      const d = doc.data();
+      // A pending capture lives in the same collection but is NOT a grade: it is only a
+      // record of what the pieces were worth when we first saw the trade, kept so the
+      // card can show how they have moved while the pick is still undrafted.
+      if (d && d.pending) pend[doc.id] = d; else map[doc.id] = d;
+    });
   } catch(e) { /* offline: fall back to live grading */ }
   state.frozenGrades = map;
+  state.pendingSnaps = pend;
   state.frozenGradesLoaded = true;
   return map;
 }
@@ -5484,6 +5494,25 @@ async function freezeReadyTrades(th, M) {
   for (const snap of pending) await persistFrozen(snap);
 }
 
+/* A pending trade is graded live, so its players drift with the market while everyone
+   waits for the pick to be drafted. Recording the reading the first time we see it gives
+   the card something to compare against — it is a record, not a grade, and it never
+   becomes one: the real grade is written when the pick resolves. */
+async function capturePendingTrades(th, M) {
+  if (!state.pendingSnaps) state.pendingSnaps = {};
+  const fresh = [];
+  th.trades.forEach(tr => {
+    if (state.pendingSnaps[tr.id] || state.frozenGrades[tr.id]) return;
+    if (!tradePending(tr, th)) return;
+    const snap = buildFrozenSnapshot(tr, M, th);
+    snap.pending = true;
+    snap.capturedAt = new Date().toISOString().slice(0, 10);
+    state.pendingSnaps[tr.id] = snap;
+    fresh.push(snap);
+  });
+  for (const snap of fresh) await persistFrozen(snap);
+}
+
 // Admin: recompute and OVERWRITE every ready trade's frozen grade with current values
 // (DynastyCalc picks + Value Adjustment). Triggered from the pin-protected Trade History gear.
 async function refreezeAllTrades(th, M) {
@@ -5505,20 +5534,44 @@ async function ensureFrozenGrades() {
   const th = state.tradeHistory;
   if (!th) return;
   if (!state.frozenGradesLoaded) { try { await loadFrozenGrades(); } catch(e) {} }
-  if (state.vals) { try { await freezeReadyTrades(th, buildValueModel()); } catch(e) {} }
+  if (state.vals) {
+    const M = buildValueModel();
+    try { await freezeReadyTrades(th, M); } catch(e) {}
+    try { await capturePendingTrades(th, M); } catch(e) {}
+  }
 }
 
 /* ---------- trade history: "today" toggle ----------
    A frozen grade is the verdict at the moment of the trade and stays that way. This shows
    what the same pieces are worth now, alongside it, so you can see how a deal aged — it
    never rewrites the grade, the winner, the badge or anything stored. */
-function txNowOn(id) { return !!(state.txNow && state.txNow[String(id)]); }
+/* Which reading is showing. A final grade defaults to the one it was graded at; a
+   pending trade has no final grade, so it defaults to today and the recorded reading is
+   the alternative. */
+function txShowingNow(id, defaultNow) {
+  const k = String(id);
+  if (state.txNow && (k in state.txNow)) return !!state.txNow[k];
+  return !!defaultNow;
+}
+
+function txSetNow(id, on, ev) {
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  const k = String(id);
+  state.txNow = state.txNow || {};
+  if (state.txNow[k] === !!on) return;
+  state.txNow[k] = !!on;
+  txRepaint(k);
+}
 
 function txToggleNow(id, ev) {
   if (ev) { ev.stopPropagation(); ev.preventDefault(); }
   const k = String(id);
-  state.txNow = state.txNow || {};
-  state.txNow[k] = !state.txNow[k];
+  const el = document.querySelector('[data-tx="' + k + '"]');
+  const showing = el ? el.classList.contains('tx-now') : false;
+  txSetNow(k, !showing);
+}
+
+function txRepaint(k) {
   const th = state.tradeHistory;
   const tr = ((th && th.trades) || []).find(t => String(t.id) === k);
   if (!tr) return;
@@ -5545,21 +5598,30 @@ function tradeCardHtml(tr, opts) {
   const data = frozen || computeTradeSides(tr, true, M, th);
   /* Only a frozen card has a "then" to compare against — a pending one is already
      graded at today's values. */
-  const nowOn = !!frozen && txNowOn(tr.id);
-  const live = nowOn ? computeTradeSides(tr, true, M, th) : null;
-  const liveSide = rid => live ? (live.sides || []).find(x => String(x.rid) === String(rid)) : null;
+  /* The recorded reading: a final grade, or — while a pick is still undrafted — the
+     capture taken the first time we saw the trade. Either way it is only ever shown
+     beside today's figures, never written back. */
+  const recorded = frozen || ((state.pendingSnaps || {})[tr.id]);
+  const nowOn = txShowingNow(tr.id, !frozen);         // pending cards lead with today
+  const liveData = recorded ? computeTradeSides(tr, true, M, th) : data;
+  const primary = nowOn ? liveData : (recorded || liveData);
+  const other = recorded ? (nowOn ? recorded : liveData) : null;
+  const otherSide = rid => other ? (other.sides || []).find(x => String(x.rid) === String(rid)) : null;
   const itemKey = it => (it.pid ? 'p' + it.pid : 'l' + (it.label || ''));
-  const sides = data.sides;
+  const recLabel = frozen ? 'At the time' : 'When recorded';
   const grade = data.grade;
   const spineCls = data.spineCls;
   // A pending trade has no final winner yet, so don't crown one.
-  const winner = (!pending && data.winnerRid) ? sides.find(s => String(s.rid) === String(data.winnerRid)) : null;
+  const winner = (!pending && data.winnerRid) ? (data.sides || []).find(s => String(s.rid) === String(data.winnerRid)) : null;
   const wonBy = data.wonBy || 0;
 
   // Resolve names live (by roster id) so person/name fixes apply even to already-frozen
   // cards; the frozen snapshot's stored name is only a fallback.
   const nameOf = s => histName(th, tr.leagueId, s.rid) || s.name;
   const date = tr.date ? new Date(tr.date).toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' }) : '';
+  // Declared after `date` because a final grade is dated by the trade itself.
+  const recWhen = frozen ? (date || 'the trade') : ((recorded && recorded.capturedAt) || 'earlier');
+  const sides = primary.sides;
   const matchup = sides.map(s => escHtml(nameOf(s))).join(' <span class="tx-x">&#8644;</span> ');
   const winPill = winner ? `<span class="tx-winner">${escHtml(nameOf(winner))} +${Math.round(wonBy * 100)}%</span>` : '';
   const statusBadge = frozen
@@ -5576,16 +5638,21 @@ function tradeCardHtml(tr, opts) {
       <span class="tx-date">${date}</span>
       ${statusBadge}
       ${pending ? '' : winPill}
-      ${frozen ? `<button class="tx-now-btn${nowOn ? ' on' : ''}" aria-pressed="${nowOn}"
-         title="Show what these pieces are worth today — the grade above doesn't change"
-         onclick="txToggleNow('${escHtml(String(tr.id))}', event)">${nowOn ? 'At the time' : 'Today'}</button>` : ''}
+      ${recorded ? `<span class="tx-seg" role="group" aria-label="Which values to show">
+        <button class="tx-seg-b${nowOn ? '' : ' on'}" aria-pressed="${!nowOn}"
+          title="${escHtml(frozen ? 'The values this trade was graded at' : 'What these pieces were worth when this trade was first recorded')} (${escHtml(String(recWhen))})"
+          onclick="txSetNow('${escHtml(String(tr.id))}', false, event)">${recLabel}</button>
+        <button class="tx-seg-b${nowOn ? ' on' : ''}" aria-pressed="${nowOn}"
+          title="What these pieces are worth today${escHtml(frozen ? " — the grade above doesn't change" : '')}"
+          onclick="txSetNow('${escHtml(String(tr.id))}', true, event)">Today</button>
+      </span>` : ''}
     </div>
     <div class="th-sides">`;
 
   sides.forEach(s => {
     const win = winner && String(winner.rid) === String(s.rid);
     const g = sideGrade(s);
-    const ls = liveSide(s.rid);
+    const ls = otherSide(s.rid);
     const nowVal = {};
     if (ls) (ls.items || []).forEach(it => { nowVal[itemKey(it)] = it.value; });
     html += `<div class="th-side">
@@ -5601,13 +5668,13 @@ function tradeCardHtml(tr, opts) {
              <span class="tb-became">became ${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}</span>`
           : `${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}`;
         const cur = nowVal[itemKey(it)];
-        const valHtml = (ls && cur != null)
-          ? `${fmt(cur)} <span class="tx-then">was ${fmt(it.value)}</span>`
+        const valHtml = (ls && cur != null && Math.round(cur) !== Math.round(it.value))
+          ? `${fmt(it.value)} <span class="tx-then">${nowOn ? 'was' : 'now'} ${fmt(cur)}</span>`
           : fmt(it.value);
         return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${valHtml}</span></div>`;
       }).join('') || '<div class="tb-meta">—</div>'}
-      ${ls ? `<div class="tb-side-total tx-now-total">Today: Gets ${fmt(ls.total)} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
-      <div class="tb-side-total">${ls ? 'At the time: ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
+      <div class="tb-side-total">${ls ? escHtml(nowOn ? 'Today' : recLabel) + ': ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
+      ${ls ? `<div class="tb-side-total tx-other-total">${escHtml(nowOn ? recLabel : 'Today')}: Gets ${fmt(ls.total)}${ls.adj ? ` <span class="tb-adj-inline${ls.adj < 0 ? ' neg' : ''}">${ls.adj > 0 ? '+' : '−'}${fmt(Math.abs(ls.adj))} adj</span>` : ''} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
     </div>`;
   });
 
@@ -5620,17 +5687,20 @@ function tradeCardHtml(tr, opts) {
         : `<span class="tx-verdict tx-even">Even — fair deal</span>`);
 
   html += `<div class="tx-line th-foot">${foot}</div>`;
-  if (live) {
-    // The verdict above is the frozen one and stays put; this only says where the pieces
-    // stand now.
-    const moved = sides.map(s => {
-      const ls = liveSide(s.rid);
-      if (!ls) return '';
-      const d = ls.net - s.net;
-      return `${escHtml(nameOf(s))} <b class="${d > 1 ? 'pos' : (d < -1 ? 'neg' : '')}">${d >= 0 ? '+' : ''}${fmt(d)}</b>`;
+  if (other) {
+    /* How the deal has moved. The grade above is whatever it always was — for a final
+       trade the one it was graded at, for a pending one no grade at all yet. */
+    const recSides = (recorded.sides || []), nowSides = (liveData.sides || []);
+    const moved = recSides.map(rs => {
+      const ns = nowSides.find(x => String(x.rid) === String(rs.rid));
+      if (!ns) return '';
+      const d = ns.net - rs.net;
+      return `${escHtml(nameOf(rs))} <b class="${d > 1 ? 'pos' : (d < -1 ? 'neg' : '')}">${d >= 0 ? '+' : ''}${fmt(d)}</b>`;
     }).filter(Boolean).join(' · ');
-    html += `<div class="tx-line tx-aged">Today's values — the grade above is still the one from
-      ${escHtml(date || 'the trade')}. Net since then: ${moved}</div>`;
+    html += `<div class="tx-line tx-aged">${frozen
+      ? `Graded ${escHtml(String(recWhen))} and the grade stands.`
+      : `Recorded ${escHtml(String(recWhen))}; this trade can't be graded until the pick is drafted.`}
+      Net since then: ${moved}</div>`;
   }
   html += `</div>`;
   return html;
