@@ -1527,6 +1527,10 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   color:var(--text); font-family:'DM Sans',sans-serif; font-size:.95rem; padding:9px 12px; text-align:left; }
 .who-row:active { background:rgba(255,255,255,.09); }
 body.who-asking .bottom-nav, body.who-asking .header { display:none; }
+body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
+/* FA year, tucked under the slot letters in a roster row. Commissioner-only. */
+.ms-fa { display:block; font-size:9px; line-height:1.1; margin-top:2px; font-weight:600; letter-spacing:.02em; }
+.ms-fa a { color:var(--accent); text-decoration:underline; }
 
 /* commissioner panel */
 .adm-list { display:flex; flex-direction:column; gap:7px; }
@@ -2040,6 +2044,11 @@ async function init() {
     renderNav();
     if (!whoAmI()) { askWho(); return; }
 
+    // Contract years show up on rosters and trade cards, so the commissioner's copy is
+    // fetched once up front rather than per view. Nobody else fetches it at all.
+    if (isAdmin()) { try { await loadContracts(); } catch (e) {} }
+    if (s !== state) return;
+
     // Route through showTab so a stale/renamed tab saved by an older build is validated,
     // and the bottom bar + segmented control are painted before the view renders.
     showTab(state.activeTab);
@@ -2098,6 +2107,9 @@ function coachActive(mode) {
 
 function showTab(tab, sub) {
   const entry = navEntry(tab);
+  // Settings holds the league-ID switcher and the commissioner controls, so it's the
+  // commissioner's page. Everyone else lands on the league.
+  if (tab === 'settings' && !isAdmin()) { tab = 'league'; sub = null; }
   if (!entry && tab !== 'settings') { tab = 'league'; }
   state.activeTab = tab;
 
@@ -2130,6 +2142,9 @@ function showTab(tab, sub) {
 function renderNav() {
   const tab = state.activeTab;
   const entry = navEntry(tab);
+
+  // Only the commissioner gets a way into Settings, so nobody else sees the gear.
+  document.body.classList.toggle('no-admin', !isAdmin());
 
   const bar = document.getElementById('bottomNav');
   if (bar) {
@@ -2272,7 +2287,9 @@ async function claimIdentity(rid) {
     state.cfg.claims[String(rid)] = { at: new Date().toISOString(), gen: gen };
     await saveLeagueConfig();
   } catch (e) {}
+  if (isAdmin()) { try { await loadContracts(); } catch (e) {} }
   document.body.classList.remove('who-asking');
+  renderNav();
   showTab(state.activeTab);
 }
 
@@ -2920,6 +2937,23 @@ function faLinkHtml(pid, text, cls) {
      showing this app rather than being handed to a separate browser app. */
   return `<a class="${cls || ''}" href="${faSearchUrl(pid)}"
     title="Check this year on Google" onclick="event.stopPropagation()">${text}</a>`;
+}
+
+/* The FA year as a small second line under a roster row's slot label, for every team.
+   Empty for everyone but the commissioner, and for players the cap tables don't cover. */
+function faSlotHtml(pid) {
+  if (faLocked()) return '';
+  const c = contractFor(pid);
+  if (!c || !c.fa) return '';
+  return `<span class="ms-fa">${faLinkHtml(pid, 'FA ' + c.fa, 'fa-link')}</span>`;
+}
+
+// Season fantasy points per game, independent of the Players tab's week/season basis.
+function seasonFptsPerGame(pid) {
+  const st = (state.seasonStats || {})[pid];
+  const gp = st ? Number(st.gp) || 0 : 0;
+  if (!gp) return null;
+  return livePlayPoints(st) / gp;
 }
 
 function contractLineHtml(pid) {
@@ -4414,6 +4448,12 @@ function tbRender() {
   const body = document.getElementById('coachBody');
   if (!body) return;
 
+  // The per-game figure on each card needs season totals; they're only fetched for the
+  // commissioner, who is the only one who sees them.
+  if (!faLocked() && !state.seasonStats && !state.seasonStatsLoading) {
+    plEnsureSeason().then(() => { if (document.getElementById('coachBody')) tbRender(); });
+  }
+
   // Keep the view from jumping when adding/removing an asset. Anchoring to the search box
   // (the user's action point) is robust even when the content height changes — e.g. adding
   // from search clears the results, which shrinks the page and would otherwise clamp scroll
@@ -4807,6 +4847,16 @@ function tbCardHtml(pid, from, M, added, isSearch) {
   const team = p.team || 'FA';
   const owner = isSearch ? ownerOfPlayer(pid) : from;
   const sub = isSearch ? (owner ? teamName(owner) : 'Free agent') : (p.age ? 'Age ' + p.age : '');
+  /* Commissioner-only extras on the second line: the contract year this player hits free
+     agency, and what they've averaged per game this season. */
+  const extra = [];
+  if (!faLocked()) {
+    const c = contractFor(pid);
+    if (c && c.fa) extra.push(faLinkHtml(pid, 'FA ' + c.fa, 'fa-link'));
+    const pg = seasonFptsPerGame(pid);
+    if (pg != null) extra.push(pg.toFixed(1) + ' pts/g');
+  }
+  const subHtml = [sub ? escHtml(sub) : ''].concat(extra).filter(Boolean).join(' · ');
   // In "open card" mode every player — including ones already in the deal — opens their
   // card instead of being added, so you can check a game log mid-build.
   const click = state.tbTap === 'view'
@@ -4815,7 +4865,7 @@ function tbCardHtml(pid, from, M, added, isSearch) {
   return `<div class="tb-pcard ${added ? 'added' : ''}" ${click}>
     <div class="tb-pcard-top"><span class="pos-badge pos-${pos.toLowerCase()}">${pos}</span><span class="tb-meta"> ${team}</span><span class="tb-val" style="margin-left:auto">${Math.round(M.dynValue(pid)).toLocaleString()}</span></div>
     <div class="tb-pcard-name">${playerDisplayName(pid)}${playerInjuryTag(pid)}${added ? ' <span class="tb-meta">✓ added</span>' : ''}</div>
-    ${sub ? `<div class="tb-meta">${escHtml(sub)}</div>` : ''}
+    ${subHtml ? `<div class="tb-meta">${subHtml}</div>` : ''}
   </div>`;
 }
 
@@ -8442,7 +8492,7 @@ async function loadMyTeamScores(rid, quiet) {
     const a = pts(pid);
     const line = statLineFor(pid);
     return `<div class="ms-row">
-      <span class="ms-slot">${escHtml(slot || pl.position || '')}</span>
+      <span class="ms-slot">${escHtml(slot || pl.position || '')}${faSlotHtml(pid)}</span>
       <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
       <span class="ms-num">
         <b class="${done ? 'done' : (pre ? 'pre' : 'live')}">${pre ? '–' : (a == null ? '0.0' : a.toFixed(1))}</b>
@@ -8747,7 +8797,7 @@ function newsRowHtml(pid, items, M, LU) {
   const p = state.players[String(pid)] || {};
   const slot = LU.slotOf[String(pid)] != null ? LU.slotOf[String(pid)] : (p.position || '');
   const head = (right, sub, subCls) => `
-    <span class="ms-slot">${escHtml(slot)}</span>
+    <span class="ms-slot">${escHtml(slot)}${faSlotHtml(pid)}</span>
     <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
     <span class="ms-num news-right">${right}${newsHideBtn(pid)}</span>
     <span class="ms-sub tb-meta ${subCls || ''}">${sub}</span>`;
