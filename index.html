@@ -1193,6 +1193,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .pl-note { margin:0 0 8px 2px; }
 .pl-sorts { margin-top:0; margin-bottom:7px; }
 .pl-sorts .seg-btn { flex:0 0 auto; padding:5px 8px; font-size:.56rem; letter-spacing:.3px; }
+.pl-nums { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-top:4px; }
+.pl-n { font-family:'DM Mono',monospace; font-size:.5rem; letter-spacing:.4px; color:var(--muted); }
+.pl-n b { font-family:'DM Mono',monospace; font-size:.8rem; color:var(--text); letter-spacing:0; }
+.pl-n.on { color:var(--accent); }
+.pl-n.on b { color:var(--accent); }
 .pl-stats { display:block; margin-top:3px; font-family:'DM Mono',monospace; font-size:.57rem;
   line-height:1.45; color:var(--muted); }
 .pl-s.on { color:var(--accent); }
@@ -7686,6 +7691,7 @@ const PL_FLEX = { RB:1, WR:1, TE:1 };
    game the same as a twelve-target one. */
 const PL_STATS = {
   fpts:  { label:'FPTS', pts:true, dec:1 },
+  fptsg: { label:'FPTS/G', pts:true, perGame:true, dec:1 },
   cmp:   { label:'CMP',  key:'pass_cmp', dec:0 },
   patt:  { label:'P.ATT', key:'pass_att', dec:0 },
   pyd:   { label:'PASS YD', key:'pass_yd', dec:0 },
@@ -7709,18 +7715,20 @@ const PL_STATS = {
    it — passing and rushing for a quarterback, rushing and receiving for a back, receiving
    for a receiver or tight end. (The game log on a player card is unaffected.) */
 const PL_COLS = {
-  QB:   ['fpts','cmp','patt','pyd','ptd','pint','car','ruyd','rutd'],
-  RB:   ['fpts','car','ruyd','ypc','rutd','tgt','rec','recyd','rectd','ypr'],
-  WR:   ['fpts','tgt','rec','recyd','rectd','ypt','ypr'],
-  TE:   ['fpts','tgt','rec','recyd','rectd','ypt','ypr'],
-  FLEX: ['fpts'],
-  ALL:  ['fpts']
+  QB:   ['fpts','fptsg','cmp','patt','pyd','ptd','pint','car','ruyd','rutd'],
+  RB:   ['fpts','fptsg','car','ruyd','ypc','rutd','tgt','rec','recyd','rectd','ypr'],
+  WR:   ['fpts','fptsg','tgt','rec','recyd','rectd','ypt','ypr'],
+  TE:   ['fpts','fptsg','tgt','rec','recyd','rectd','ypt','ypr'],
+  FLEX: ['fpts','fptsg'],
+  ALL:  ['fpts','fptsg']
 };
+// Value, points and points per game ride on every row whatever the filter.
+const PL_HEADLINE = ['value', 'fpts', 'fptsg'];
 function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
 
 function plState() {
   const s = state;
-  if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', basis:'season', sort:'value',
+  if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', basis:'season', sort:'fpts',
                               weeks:null, weeksOpen:false };
   return s.plOpts;
 }
@@ -7729,12 +7737,12 @@ function plSet(k, v) {
   o[k] = v;
   if (k === 'basis' && v === 'week' && !o.weeks) o.weeks = plAllWeeks();
   // A stat that doesn't apply to the new position filter can't stay selected.
-  if (k === 'pos' && o.sort !== 'value' && plCols().indexOf(o.sort) === -1) o.sort = 'value';
+  if (k === 'pos' && o.sort !== 'value' && plCols().indexOf(o.sort) === -1) o.sort = 'fpts';
   renderPlayers();
 }
 function plSortBy(stat) {
   const o = plState();
-  o.sort = (o.sort === stat) ? 'value' : stat;
+  o.sort = (o.sort === stat) ? 'fpts' : stat;
   renderPlayers();
 }
 function plToggleWeeks() { plState().weeksOpen = !plState().weeksOpen; renderPlayers(); }
@@ -7819,6 +7827,9 @@ function plStatValue(pid, key, tot) {
     return (Number(tot.st[def.num]) || 0) / den;
   }
   const raw = def.pts ? livePlayPoints(tot.st) : (Number(tot.st[def.key]) || 0);
+  // FPTS and FPTS/G say which they are in their own labels, so the basis only decides
+  // which weeks they cover — it doesn't silently turn one into the other.
+  if (def.pts) return def.perGame ? (tot.games ? raw / tot.games : 0) : raw;
   if (!perGame) return raw;
   return tot.games ? raw / tot.games : 0;
 }
@@ -7834,7 +7845,7 @@ function plRateFloor() { return Math.max(8, Math.round(1.5 * plWeeksInScope()));
 function plFmt(key, v) {
   if (v == null) return '—';
   const def = PL_STATS[key] || {};
-  const perGame = plState().basis === 'week' && !def.num;
+  const perGame = plState().basis === 'week' && !def.num && !def.pts;
   const dec = (def.dec == null) ? 0 : (perGame ? Math.max(def.dec, 1) : def.dec);
   return v.toFixed(dec);
 }
@@ -7844,7 +7855,7 @@ function plStatLine(pid, tot) {
   const o = plState();
   const bits = [];
   plCols().forEach(k => {
-    if (k === 'fpts') return;                      // already the headline figure
+    if (PL_HEADLINE.indexOf(k) !== -1) return;     // already in the headline figures
     const v = plStatValue(pid, k, tot);
     if (v == null || (!v && PL_STATS[k].dec === 0)) return;
     bits.push(`<span class="pl-s ${o.sort === k ? 'on' : ''}">${plFmt(k, v)} ${PL_STATS[k].label}</span>`);
@@ -7926,7 +7937,7 @@ function renderPlayerResults() {
      trending list is a waiver aid, so it steps aside as soon as you're searching or
      have narrowed the pool. */
   const filtering = q.length >= 2 || o.pos !== 'ALL' || o.avail !== 'all' ||
-                    o.sort !== 'value' || o.basis !== 'season';
+                    o.basis !== 'season';
   const trending = document.getElementById('trendingWrap');
   if (trending) trending.style.display = filtering ? 'none' : '';
 
@@ -7971,28 +7982,41 @@ function renderPlayerResults() {
     return;
   }
 
-  const per = o.basis === 'week' ? '/g' : '';
   box.innerHTML = `<div class="roster-list">` + matches.map(pid => {
     const p = state.players[pid] || {};
     const pos = (p.position || '').toLowerCase();
     const owner = ownerOfPlayer(pid);
     const tot = tots[pid];
-    const sv = o.sort === 'value' ? null : sortVal[pid];
-    const head = sv != null
-      ? `${plFmt(o.sort, sv)} <span class="tb-meta">${PL_STATS[o.sort].label}${
-          PL_STATS[o.sort].num ? '' : per}</span>`
-      : (M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : '');
+
+    /* Value, points and points per game on every row, with whichever one you sorted by
+       lit up. Sorting by a position stat lights that number in the line below instead,
+       so the highlight always sits on the figure the order is built from. */
+    const headline = PL_HEADLINE.map(k => {
+      let txt;
+      if (k === 'value') {
+        const v = M ? M.dynValue(pid) : 0;
+        txt = v ? Math.round(v).toLocaleString() : '—';
+      } else {
+        const v = plStatValue(pid, k, tot);
+        txt = plFmt(k, v);
+      }
+      const label = k === 'value' ? 'VALUE' : PL_STATS[k].label;
+      return `<span class="pl-n ${o.sort === k ? 'on' : ''}"><b>${txt}</b> ${label}</span>`;
+    }).join('');
+
+    const line = plCols().filter(k => PL_HEADLINE.indexOf(k) === -1).length
+      ? `<span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>`
+      : '';
+
     return `<div class="roster-row pl-hit">
       <span class="pl-main">
         <span class="pos-badge pos-${pos}">${p.position || ''}</span>
         <b class="pl-name">${pLink(pid)}</b>${playerInjuryTag(pid)}
         <span class="tx-date pl-meta">${escHtml(p.team || 'FA')}${p.age ? ' · Age ' + p.age : ''} · ${
           owner ? teamLink(owner) : '<span class="pl-free">Free agent</span>'}</span>
-        ${plCols().length > 1
-          ? `<span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>`
-          : ''}
+        <span class="pl-nums">${headline}</span>
+        ${line}
       </span>
-      <span class="tb-val">${head}</span>
     </div>`;
   }).join('') + `</div>`;
 }
