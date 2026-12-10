@@ -7686,7 +7686,6 @@ const PL_FLEX = { RB:1, WR:1, TE:1 };
    game the same as a twelve-target one. */
 const PL_STATS = {
   fpts:  { label:'FPTS', pts:true, dec:1 },
-  g:     { label:'G',    games:true, dec:0 },
   cmp:   { label:'CMP',  key:'pass_cmp', dec:0 },
   patt:  { label:'P.ATT', key:'pass_att', dec:0 },
   pyd:   { label:'PASS YD', key:'pass_yd', dec:0 },
@@ -7704,14 +7703,18 @@ const PL_STATS = {
   ypr:   { label:'YPR',  num:'rec_yd', den:'rec', dec:1 }
 };
 
-// Which stats are worth showing for each position filter, in reading order.
+/* Stats are only meaningful once a position is picked: a passing column against a list
+   of receivers is noise, and a league-wide list has no column set that fits everyone. So
+   ALL and FLEX carry points alone, and each position gets exactly the stats that describe
+   it — passing and rushing for a quarterback, rushing and receiving for a back, receiving
+   for a receiver or tight end. (The game log on a player card is unaffected.) */
 const PL_COLS = {
-  QB:   ['fpts','g','cmp','patt','pyd','ptd','pint','car','ruyd','rutd'],
-  RB:   ['fpts','g','car','ruyd','ypc','rutd','tgt','rec','recyd','ypr'],
-  WR:   ['fpts','g','tgt','rec','recyd','rectd','ypt','ypr','car','ruyd'],
-  TE:   ['fpts','g','tgt','rec','recyd','rectd','ypt','ypr'],
-  FLEX: ['fpts','g','tgt','rec','recyd','ypt','ypr','car','ruyd','ypc'],
-  ALL:  ['fpts','g','tgt','rec','recyd','ypt','ypr','car','ruyd','ypc','pyd','ptd']
+  QB:   ['fpts','cmp','patt','pyd','ptd','pint','car','ruyd','rutd'],
+  RB:   ['fpts','car','ruyd','ypc','rutd','tgt','rec','recyd','rectd','ypr'],
+  WR:   ['fpts','tgt','rec','recyd','rectd','ypt','ypr'],
+  TE:   ['fpts','tgt','rec','recyd','rectd','ypt','ypr'],
+  FLEX: ['fpts'],
+  ALL:  ['fpts']
 };
 function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
 
@@ -7807,7 +7810,6 @@ function plStatValue(pid, key, tot) {
   tot = tot !== undefined ? tot : plTotals(pid);
   if (!tot) return null;
   const perGame = plState().basis === 'week';
-  if (def.games) return tot.games;
   if (def.num) {                                   // a rate, always from the totals
     const den = Number(tot.st[def.den]) || 0;
     // A rate off three carries isn't a rate, it's noise — and sorting by it put a
@@ -7832,7 +7834,7 @@ function plRateFloor() { return Math.max(8, Math.round(1.5 * plWeeksInScope()));
 function plFmt(key, v) {
   if (v == null) return '—';
   const def = PL_STATS[key] || {};
-  const perGame = plState().basis === 'week' && !def.games && !def.num;
+  const perGame = plState().basis === 'week' && !def.num;
   const dec = (def.dec == null) ? 0 : (perGame ? Math.max(def.dec, 1) : def.dec);
   return v.toFixed(dec);
 }
@@ -7978,7 +7980,7 @@ function renderPlayerResults() {
     const sv = o.sort === 'value' ? null : sortVal[pid];
     const head = sv != null
       ? `${plFmt(o.sort, sv)} <span class="tb-meta">${PL_STATS[o.sort].label}${
-          PL_STATS[o.sort].games || PL_STATS[o.sort].num ? '' : per}</span>`
+          PL_STATS[o.sort].num ? '' : per}</span>`
       : (M && M.dynValue(pid) ? Math.round(M.dynValue(pid)).toLocaleString() : '');
     return `<div class="roster-row pl-hit">
       <span class="pl-main">
@@ -7986,7 +7988,9 @@ function renderPlayerResults() {
         <b class="pl-name">${pLink(pid)}</b>${playerInjuryTag(pid)}
         <span class="tx-date pl-meta">${escHtml(p.team || 'FA')}${p.age ? ' · Age ' + p.age : ''} · ${
           owner ? teamLink(owner) : '<span class="pl-free">Free agent</span>'}</span>
-        <span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>
+        ${plCols().length > 1
+          ? `<span class="pl-stats">${tot ? plStatLine(pid, tot) : '<span class="tb-meta">no stats</span>'}</span>`
+          : ''}
       </span>
       <span class="tb-val">${head}</span>
     </div>`;
