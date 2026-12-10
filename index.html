@@ -1533,6 +1533,24 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .ms-fa a { color:var(--accent); text-decoration:underline; }
 /* An unknown year reads as a prompt to check, not as data. */
 .fa-link.unk, .pc-contract b.unk { opacity:.6; }
+.pc-head-btns { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.pc-news-btn { background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14); color:var(--muted);
+  border-radius:999px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:.04em;
+  text-transform:uppercase; cursor:pointer; }
+.pc-news-btn.on { background:rgba(232,200,74,.16); border-color:rgba(232,200,74,.5); color:var(--accent); }
+.pc-news { margin:10px 0 4px; max-height:330px; overflow-y:auto; }
+.pc-news .news-story + .news-story { border-top:1px solid rgba(255,255,255,.07); }
+.pc-news-wait { padding:14px 0; }
+.ms-age { font-size:10px; font-weight:700; color:var(--muted); vertical-align:1px; }
+.tx-now-btn { margin-left:auto; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.14);
+  color:var(--muted); border-radius:999px; padding:3px 10px; font-size:10px; font-weight:700;
+  letter-spacing:.04em; text-transform:uppercase; cursor:pointer; white-space:nowrap; }
+.tx-now-btn.on { background:rgba(74,157,232,.16); border-color:rgba(74,157,232,.5); color:var(--accent2); }
+.tx-then { font-size:10px; color:var(--muted); font-weight:600; }
+.tx-now-total { color:var(--accent2); }
+.tx-aged { margin-top:4px; font-size:11px; color:var(--muted); }
+.tx-aged b.pos { color:var(--green); }
+.tx-aged b.neg { color:var(--danger); }
 
 /* commissioner panel */
 .adm-list { display:flex; flex-direction:column; gap:7px; }
@@ -2974,6 +2992,13 @@ function faSlotHtml(pid) {
   const c = contractFor(pid);
   const yr = c && c.fa;
   return `<span class="ms-fa">${faLinkHtml(pid, 'FA ' + (yr || '?'), 'fa-link' + (yr ? '' : ' unk'))}</span>`;
+}
+
+/* Age rides on the name line: it is the first thing you want about a dynasty asset, and
+   the line underneath was already full of position, team, stat line and game state. */
+function msAgeHtml(pid) {
+  const age = (state.players[String(pid)] || {}).age;
+  return age ? ` <span class="ms-age">${age}</span>` : '';
 }
 
 // Season fantasy points per game, independent of the Players tab's week/season basis.
@@ -4846,7 +4871,10 @@ function tradeBuilderHtml() {
     if (wonBy > 0.05 && evenGap > 0) {
       html += `<div class="tb-even-hint">Add value worth <b>${fmt(evenGap)}</b> to ${teamName(worstSide.t)} to even it out.</div>`;
     }
-    // A distinct roster-fit perspective never changes market fairness.
+    // A distinct roster-fit perspective never changes market fairness. Commissioner-only:
+    // it reads as a verdict on how badly someone needs a position, which is a thing to
+    // know about the other managers rather than to hand them.
+    if (isAdmin()) {
     html += `<div class="detail-title" style="margin-top:16px">Team-specific grades <span class="tb-meta">(estimated roster fit)</span></div><button class="cancel-btn" aria-expanded="${!!state.tbTeamGradesExpanded}" onclick="tbToggleTeamGrades()">${state.tbTeamGradesExpanded ? 'Hide' : 'Show'} team-specific grades</button>`;
     if (state.tbTeamGradesExpanded) parts.forEach(t => {
       const direction=(state.tbStrategies&&state.tbStrategies[t])||'auto';
@@ -4856,6 +4884,7 @@ function tradeBuilderHtml() {
       ${[['auto','Auto (roster strength)'],['contend','Win now'],['balanced','Balanced'],['rebuild','Rebuilding']].map(([value,label])=>`<option value="${value}" ${value===direction?'selected':''}>${label}</option>`).join('')}</select></div>
       <div class="tb-meta">Estimated strategy: ${fit.strategy} · Starting lineup impact: ${fmt(fit.starterDelta)} · Draft capital change: ${fmt(fit.pickDelta)} · Dynasty value change: ${fmt(fit.dynDelta)}</div></div>`;
     });
+    }
     html += `<div class="detail-title" style="margin-top:16px">Outside market comparison</div><button class="cancel-btn" onclick="tbToggleComparisons()">${state.tbShowComparisons?'Hide':'Compare'} source values</button>`;
     if (state.tbShowComparisons) {
       html += `<div class="info-banner">These are value-only comparisons using the source contributions already loaded in this app, NOT grades from the third-party sites' trade calculators. Pick values use this app's selected estimate. Missing data is disclosed.</div>`;
@@ -5479,6 +5508,29 @@ async function ensureFrozenGrades() {
   if (state.vals) { try { await freezeReadyTrades(th, buildValueModel()); } catch(e) {} }
 }
 
+/* ---------- trade history: "today" toggle ----------
+   A frozen grade is the verdict at the moment of the trade and stays that way. This shows
+   what the same pieces are worth now, alongside it, so you can see how a deal aged — it
+   never rewrites the grade, the winner, the badge or anything stored. */
+function txNowOn(id) { return !!(state.txNow && state.txNow[String(id)]); }
+
+function txToggleNow(id, ev) {
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  const k = String(id);
+  state.txNow = state.txNow || {};
+  state.txNow[k] = !state.txNow[k];
+  const th = state.tradeHistory;
+  const tr = ((th && th.trades) || []).find(t => String(t.id) === k);
+  if (!tr) return;
+  const M = buildValueModel();
+  // The same trade can be on screen in the history list and on a player's card; repaint
+  // wherever it is rather than re-rendering a whole view.
+  Array.from(document.querySelectorAll('[data-tx="' + k + '"]')).forEach(el => {
+    const hl = el.getAttribute('data-hl');
+    el.outerHTML = tradeCardHtml(tr, { M: M, highlightPid: hl || null });
+  });
+}
+
 // One trade rendered as a graded card. Uses the frozen snapshot when present,
 // otherwise grades live (pending trades). opts: { M, highlightPid }.
 function tradeCardHtml(tr, opts) {
@@ -5491,6 +5543,12 @@ function tradeCardHtml(tr, opts) {
   const frozen = state.frozenGrades && state.frozenGrades[tr.id];
   const pending = !frozen && tradePending(tr, th);
   const data = frozen || computeTradeSides(tr, true, M, th);
+  /* Only a frozen card has a "then" to compare against — a pending one is already
+     graded at today's values. */
+  const nowOn = !!frozen && txNowOn(tr.id);
+  const live = nowOn ? computeTradeSides(tr, true, M, th) : null;
+  const liveSide = rid => live ? (live.sides || []).find(x => String(x.rid) === String(rid)) : null;
+  const itemKey = it => (it.pid ? 'p' + it.pid : 'l' + (it.label || ''));
   const sides = data.sides;
   const grade = data.grade;
   const spineCls = data.spineCls;
@@ -5511,18 +5569,25 @@ function tradeCardHtml(tr, opts) {
   // Per-side letter grade: how the deal graded for THAT side (winner ~A+, the shorted side lower).
   const sideGrade = s => tbGrade(s.net / Math.max(s.total, s.sent, 1));
 
-  let html = `<div class="tx-card tx-trade ${spineCls}${pending ? ' pending' : ''}">
+  let html = `<div class="tx-card tx-trade ${spineCls}${pending ? ' pending' : ''}${nowOn ? ' tx-now' : ''}"
+       data-tx="${escHtml(String(tr.id))}"${hl ? ` data-hl="${escHtml(hl)}"` : ''}>
     <div class="tx-head">
       <span class="tx-matchup">${matchup}</span>
       <span class="tx-date">${date}</span>
       ${statusBadge}
       ${pending ? '' : winPill}
+      ${frozen ? `<button class="tx-now-btn${nowOn ? ' on' : ''}" aria-pressed="${nowOn}"
+         title="Show what these pieces are worth today — the grade above doesn't change"
+         onclick="txToggleNow('${escHtml(String(tr.id))}', event)">${nowOn ? 'At the time' : 'Today'}</button>` : ''}
     </div>
     <div class="th-sides">`;
 
   sides.forEach(s => {
     const win = winner && String(winner.rid) === String(s.rid);
     const g = sideGrade(s);
+    const ls = liveSide(s.rid);
+    const nowVal = {};
+    if (ls) (ls.items || []).forEach(it => { nowVal[itemKey(it)] = it.value; });
     html += `<div class="th-side">
       <div class="th-side-name">${escHtml(nameOf(s))} <span class="tb-grade side-grade ${tbGradeClass(g)}">${g}</span>${win ? ' <span class="th-w">W</span>' : ''}</div>
       ${(s.items || []).map(it => {
@@ -5535,9 +5600,14 @@ function tradeCardHtml(tr, opts) {
           ? `<span class="pos-badge pos-pick">PICK</span> <b class="tb-slot">${escHtml(it.via)}</b>
              <span class="tb-became">became ${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}</span>`
           : `${it.pos ? `<span class="pos-badge pos-${String(it.pos).toLowerCase()}">${it.pos}</span> ` : ''}${nameHtml}`;
-        return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${fmt(it.value)}</span></div>`;
+        const cur = nowVal[itemKey(it)];
+        const valHtml = (ls && cur != null)
+          ? `${fmt(cur)} <span class="tx-then">was ${fmt(it.value)}</span>`
+          : fmt(it.value);
+        return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${valHtml}</span></div>`;
       }).join('') || '<div class="tb-meta">—</div>'}
-      <div class="tb-side-total">Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
+      ${ls ? `<div class="tb-side-total tx-now-total">Today: Gets ${fmt(ls.total)} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
+      <div class="tb-side-total">${ls ? 'At the time: ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
     </div>`;
   });
 
@@ -5549,7 +5619,20 @@ function tradeCardHtml(tr, opts) {
         ? `<span class="tx-verdict">${escHtml(winner.name)} won by ${Math.round(wonBy * 100)}%</span>`
         : `<span class="tx-verdict tx-even">Even — fair deal</span>`);
 
-  html += `<div class="tx-line th-foot">${foot}</div></div>`;
+  html += `<div class="tx-line th-foot">${foot}</div>`;
+  if (live) {
+    // The verdict above is the frozen one and stays put; this only says where the pieces
+    // stand now.
+    const moved = sides.map(s => {
+      const ls = liveSide(s.rid);
+      if (!ls) return '';
+      const d = ls.net - s.net;
+      return `${escHtml(nameOf(s))} <b class="${d > 1 ? 'pos' : (d < -1 ? 'neg' : '')}">${d >= 0 ? '+' : ''}${fmt(d)}</b>`;
+    }).filter(Boolean).join(' · ');
+    html += `<div class="tx-line tx-aged">Today's values — the grade above is still the one from
+      ${escHtml(date || 'the trade')}. Net since then: ${moved}</div>`;
+  }
+  html += `</div>`;
   return html;
 }
 
@@ -5963,6 +6046,65 @@ async function openPlayerCard(pid) {
   }
 }
 
+/* ---------- player card: recent news ----------
+   The same stories the Teams tab shows, on the card itself, so checking what happened to
+   a player doesn't mean leaving for their owner's roster. Fetched on first tap and cached
+   per player; the panel stays open as you walk the card stack. */
+function pcNewsOpen() { return !!state.pcNews; }
+
+async function pcToggleNews(pid) {
+  state.pcNews = !state.pcNews;
+  pcPaintNews(pid);
+  if (state.pcNews) {
+    await loadPlayerNews(pid);
+    if (String(state.playerCardPid) === String(pid)) pcPaintNews(pid);
+  }
+  const btn = document.querySelector('.pc-news-btn');
+  if (btn) { btn.classList.toggle('on', state.pcNews); btn.setAttribute('aria-expanded', String(state.pcNews)); }
+}
+
+function pcPaintNews(pid) {
+  const el = document.getElementById('pcNews');
+  if (el) el.innerHTML = state.pcNews ? pcNewsHtml(pid) : '';
+}
+
+async function loadPlayerNews(pid) {
+  pid = String(pid);
+  if (!state.newsByPid) state.newsByPid = {};
+  if (state.newsByPid[pid]) return state.newsByPid[pid];
+  try {
+    const r = await fetchGraphQL('query{n' + pid +
+      ': get_player_news(sport:"nfl",player_id:"' + pid + '",limit:10){metadata published source}}');
+    const rows = ((r && r.data) || {})['n' + pid] || [];
+    const items = [];
+    rows.forEach(n => {
+      const md = n.metadata || {};
+      if (!md.title && !md.description) return;
+      items.push({ title: md.title || '', description: md.description || '',
+                   analysis: md.analysis || '', source: n.source || '', published: n.published || 0 });
+    });
+    items.sort((a, b) => b.published - a.published);
+    state.newsByPid[pid] = { items: items };
+  } catch (e) {
+    state.newsByPid[pid] = { items: [], error: e.message || String(e) };
+  }
+  return state.newsByPid[pid];
+}
+
+function pcNewsHtml(pid) {
+  const d = (state.newsByPid || {})[String(pid)];
+  if (!d) return `<div class="status pc-news-wait"><div class="spinner"></div><p>Loading news…</p></div>`;
+  if (d.error) return `<div class="error-msg">Could not load news: ${escHtml(d.error)}</div>`;
+  if (!d.items.length) return `<div class="empty">No recent news for this player.</div>`;
+  return `<div class="pc-news">` + d.items.map(n => `
+    <div class="news-story">
+      <div class="tx-date">${escHtml([n.source, newsDate(n.published)].filter(Boolean).join(' · '))}</div>
+      ${n.title ? `<div class="news-title">${escHtml(n.title)}</div>` : ''}
+      ${n.description ? `<div class="tx-line">${escHtml(n.description)}</div>` : ''}
+      ${n.analysis && n.analysis !== n.description ? `<div class="trade-why">${escHtml(n.analysis)}</div>` : ''}
+    </div>`).join('') + `</div>`;
+}
+
 function playerCardHtml(pid) {
   pid = String(pid);
   const M = buildValueModel();
@@ -5989,12 +6131,17 @@ function playerCardHtml(pid) {
       <div>
         <h2>${playerDisplayName(pid)}${playerInjuryTag(pid)}</h2>
         <div class="record-line">${escHtml(meta)}</div>
-        ${holder
-          ? `<button class="pc-owner" onclick="openTeamPage('${holder}')">${avatarHtml(holder, 16)} ${escHtml(teamName(holder))} <span>view team</span></button>`
-          : '<div class="tb-meta">Free agent</div>'}
+        <div class="pc-head-btns">
+          ${holder
+            ? `<button class="pc-owner" onclick="openTeamPage('${holder}')">${avatarHtml(holder, 16)} ${escHtml(teamName(holder))} <span>view team</span></button>`
+            : '<div class="tb-meta">Free agent</div>'}
+          <button class="pc-news-btn${pcNewsOpen() ? ' on' : ''}" aria-expanded="${pcNewsOpen()}"
+                  onclick="pcToggleNews('${pid}')">News</button>
+        </div>
         ${contractLineHtml(pid)}
       </div>
     </div>
+    <div id="pcNews">${pcNewsOpen() ? pcNewsHtml(pid) : ''}</div>
     <details class="pc-rating"${breakdown ? '' : ' open'}>
       <summary>
         <span class="pc-rating-num">${value}</span>
@@ -8620,7 +8767,7 @@ async function loadMyTeamScores(rid, quiet) {
     const line = statLineFor(pid);
     return `<div class="ms-row">
       <span class="ms-slot">${escHtml(slot || pl.position || '')}${faSlotHtml(pid)}</span>
-      <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
+      <span class="ms-name">${pLink(pid)}${msAgeHtml(pid)}${playerInjuryTag(pid)}</span>
       <span class="ms-num">
         <b class="${done ? 'done' : (pre ? 'pre' : 'live')}">${pre ? '–' : (a == null ? '0.0' : a.toFixed(1))}</b>
         <span class="ms-proj">${projPoints(pid).toFixed(1)}</span>
@@ -8925,7 +9072,7 @@ function newsRowHtml(pid, items, M, LU) {
   const slot = LU.slotOf[String(pid)] != null ? LU.slotOf[String(pid)] : (p.position || '');
   const head = (right, sub, subCls) => `
     <span class="ms-slot">${escHtml(slot)}${faSlotHtml(pid)}</span>
-    <span class="ms-name">${pLink(pid)}${playerInjuryTag(pid)}</span>
+    <span class="ms-name">${pLink(pid)}${msAgeHtml(pid)}${playerInjuryTag(pid)}</span>
     <span class="ms-num news-right">${right}${newsHideBtn(pid)}</span>
     <span class="ms-sub tb-meta ${subCls || ''}">${sub}</span>`;
 
