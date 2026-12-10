@@ -1531,6 +1531,8 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 /* FA year, tucked under the slot letters in a roster row. Commissioner-only. */
 .ms-fa { display:block; font-size:9px; line-height:1.1; margin-top:2px; font-weight:600; letter-spacing:.02em; }
 .ms-fa a { color:var(--accent); text-decoration:underline; }
+/* An unknown year reads as a prompt to check, not as data. */
+.fa-link.unk, .pc-contract b.unk { opacity:.6; }
 
 /* commissioner panel */
 .adm-list { display:flex; flex-direction:column; gap:7px; }
@@ -2949,11 +2951,23 @@ function faLinkHtml(pid, text, cls) {
 
 /* The FA year as a small second line under a roster row's slot label, for every team.
    Empty for everyone but the commissioner, and for players the cap tables don't cover. */
+/* The year, or "?" where the cap tables don't cover the player — a rookie deal signed
+   after the file was built, a practice-squad call-up. The link is the same either way,
+   so an unknown year is still one tap from the answer rather than a dead end. */
+/* Only players who have a contract to look up. A team defense isn't a person and a
+   kicker isn't in the cap tables this file was built from, so neither gets a year or a
+   search — and a player with no name would only search for the empty string. */
+function faShowFor(pid) {
+  if (faLocked()) return false;
+  const p = state.players[String(pid)] || {};
+  return !!p.full_name && ['QB','RB','WR','TE'].indexOf(p.position) !== -1;
+}
+
 function faSlotHtml(pid) {
-  if (faLocked()) return '';
+  if (!faShowFor(pid)) return '';
   const c = contractFor(pid);
-  if (!c || !c.fa) return '';
-  return `<span class="ms-fa">${faLinkHtml(pid, 'FA ' + c.fa, 'fa-link')}</span>`;
+  const yr = c && c.fa;
+  return `<span class="ms-fa">${faLinkHtml(pid, 'FA ' + (yr || '?'), 'fa-link' + (yr ? '' : ' unk'))}</span>`;
 }
 
 // Season fantasy points per game, independent of the Players tab's week/season basis.
@@ -2965,9 +2979,13 @@ function seasonFptsPerGame(pid) {
 }
 
 function contractLineHtml(pid) {
-  if (faLocked()) return '';
+  if (!faShowFor(pid)) return '';
   const c = contractFor(pid);
-  if (!c) return '';
+  // No cap table for this player: still say so, and still offer the search.
+  if (!c || !c.fa) return `<div class="pc-contract">
+    Free agent ${faLinkHtml(pid, '<b class="unk">?</b>', 'fa-link unk')}
+    <span>no cap table for this contract · check ↗</span>
+  </div>`;
   const season = Number((state.nflState && state.nflState.season) || 0);
   const expiring = season && c.fa <= season + 1;
   return `<div class="pc-contract ${expiring ? 'soon' : ''}"
@@ -4859,8 +4877,11 @@ function tbCardHtml(pid, from, M, added, isSearch) {
      agency, and what they've averaged per game this season. */
   const extra = [];
   if (!faLocked()) {
-    const c = contractFor(pid);
-    if (c && c.fa) extra.push(faLinkHtml(pid, 'FA ' + c.fa, 'fa-link'));
+    if (faShowFor(pid)) {
+      const c = contractFor(pid);
+      const yr = c && c.fa;
+      extra.push(faLinkHtml(pid, 'FA ' + (yr || '?'), 'fa-link' + (yr ? '' : ' unk')));
+    }
     const pg = seasonFptsPerGame(pid);
     if (pg != null) extra.push(pg.toFixed(1) + ' pts/g');
   }
@@ -8358,7 +8379,7 @@ function renderPlayerResults() {
         label = 'VALUE';
       } else if (k === 'fa') {
         const y = plFaYear(pid);
-        txt = y == null ? '—' : faLinkHtml(pid, String(y), 'fa-link');
+        txt = faLinkHtml(pid, y == null ? '?' : String(y), 'fa-link' + (y == null ? ' unk' : ''));
         label = 'FA';
       } else {
         txt = plFmt(k, plStatValue(pid, k, tot));
