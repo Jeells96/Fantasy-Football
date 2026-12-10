@@ -7780,7 +7780,7 @@ function plCols() { return PL_COLS[plState().pos] || PL_COLS.ALL; }
 function plState() {
   const s = state;
   if (!s.plOpts) s.plOpts = { pos:'ALL', avail:'all', basis:'season', sort:'fpts',
-                              weeks:null, weeksOpen:false, years:null, yearsOpen:false };
+                              weeks:null, weeksOpen:false, years:[], yearsOpen:false };
   return s.plOpts;
 }
 function plSet(k, v) {
@@ -7797,13 +7797,14 @@ function plSet(k, v) {
 function plSortBy(stat) {
   const o = plState();
   o.sort = (o.sort === stat) ? 'fpts' : stat;
-  if (o.sort === 'fa' && !o.years) o.years = plAllFaYears();
   renderPlayers();
 }
 
-/* Sorting by contract turns the list into "who is a free agent when", so it comes with a
-   year picker built the same way the week picker is. Years are taken from the data rather
-   than hardcoded, so the list can't drift out of date with the file. */
+/* The contract year is a filter in its own right, not a mode: pick 2028 and then sort
+   that set by touchdowns, or value, or anything else. It starts empty, which means no
+   filter at all — most of the time you want one year, so starting from nothing beats
+   starting from everything and clearing it. Years come from the data rather than a
+   hardcoded range, so the picker can't drift out of step with the file. */
 function plAllFaYears() {
   const fa = (_contracts && _contracts.fa) || {};
   const set = {};
@@ -7814,7 +7815,7 @@ function plToggleYearsOpen() { plState().yearsOpen = !plState().yearsOpen; rende
 function plToggleYear(y) {
   const o = plState();
   y = Number(y);
-  const set = (o.years || plAllFaYears()).slice();
+  const set = (o.years || []).slice();
   const i = set.indexOf(y);
   if (i >= 0) set.splice(i, 1); else set.push(y);
   o.years = set.sort((a, b) => a - b);
@@ -7955,7 +7956,20 @@ function renderPlayers() {
     <div class="subnav pl-filters">${PL_POS.map(x => chip('pos', x, x)).join('')}</div>
     <div class="subnav pl-filters">
       ${chip('avail','all','All')}${chip('avail','rostered','Rostered')}${chip('avail','free','Free agents')}
+      <button class="seg-btn ${(o.years || []).length ? 'active' : ''}" onclick="plToggleYearsOpen()">${
+        !(o.years || []).length ? 'FA yr' : (o.years.length === 1 ? 'FA ' + o.years[0] : 'FA ' + o.years.length + 'yr')} ▾</button>
     </div>
+    ${o.yearsOpen ? `<div class="pl-weeks">
+        <div class="pl-weeks-head"><span class="tb-meta">Free agent in</span>
+          <button class="seg-btn" onclick="plSetYears(true)">Select all</button>
+          <button class="seg-btn" onclick="plSetYears(false)">Clear all</button></div>
+        <div class="pl-weeks-grid pl-years">${plAllFaYears().map(y => `<label class="pl-wk ${
+          (o.years || []).indexOf(y) >= 0 ? 'on' : ''}">
+          <input type="checkbox" ${(o.years || []).indexOf(y) >= 0 ? 'checked' : ''}
+                 onchange="plToggleYear(${y})">${y}</label>`).join('')}</div>
+        <div class="tb-meta" style="margin-top:6px">No year ticked means every player. The
+          years you tick narrow the list; sort it by anything you like.</div>
+      </div>` : ''}
     <div class="subnav pl-filters">
       ${chip('basis','season','Season')}${chip('basis','week','Per week')}
       ${o.basis === 'week' ? `<button class="seg-btn" onclick="plToggleWeeks()">${
@@ -7973,18 +7987,7 @@ function renderPlayers() {
       ${plCols().map(k => `<button class="seg-btn ${o.sort === k ? 'active' : ''}"
          onclick="plSortBy('${k}')">${PL_STATS[k].label}</button>`).join('')}
       <button class="seg-btn ${o.sort === 'fa' ? 'active' : ''}" onclick="plSortBy('fa')">Contract</button>
-      ${o.sort === 'fa' ? `<button class="seg-btn" onclick="plToggleYearsOpen()">${
-        (o.years || []).length === plAllFaYears().length ? 'All years' : (o.years || []).length + ' yr'} ▾</button>` : ''}
     </div>
-    ${o.sort === 'fa' ? `<div class="pl-weeks">
-        <div class="pl-weeks-head"><span class="tb-meta">Free agent in</span>
-          <button class="seg-btn" onclick="plSetYears(true)">Select all</button>
-          <button class="seg-btn" onclick="plSetYears(false)">Clear all</button></div>
-        <div class="pl-weeks-grid pl-years">${plAllFaYears().map(y => `<label class="pl-wk ${
-          (o.years || []).indexOf(y) >= 0 ? 'on' : ''}">
-          <input type="checkbox" ${(o.years || []).indexOf(y) >= 0 ? 'checked' : ''}
-                 onchange="plToggleYear(${y})">${y}</label>`).join('')}</div>
-      </div>` : ''}
     ${o.basis === 'week' && !loadedAll ? `<div class="tb-meta pl-note">Loading the weeks you picked…</div>` : ''}
     ${PL_STATS[o.sort] && PL_STATS[o.sort].num
       ? `<div class="tb-meta pl-note">${PL_STATS[o.sort].label} needs at least ${plRateFloor()} ${
@@ -8012,9 +8015,7 @@ function renderPlayers() {
               .catch(() => {});
   // The contract year is a column here, not only a line on a card.
   if (!_contracts) loadContracts().then(() => {
-    if (!viewActive('league', 'players')) return;
-    if (plState().sort === 'fa' && !plState().years) plState().years = plAllFaYears();
-    renderPlayers();
+    if (viewActive('league', 'players')) renderPlayers();
   }).catch(() => {});
 }
 
@@ -8033,7 +8034,7 @@ function renderPlayerResults() {
      trending list is a waiver aid, so it steps aside as soon as you're searching or
      have narrowed the pool. */
   const filtering = q.length >= 2 || o.pos !== 'ALL' || o.avail !== 'all' ||
-                    o.basis !== 'season';
+                    o.basis !== 'season' || (o.years || []).length > 0;
   const trending = document.getElementById('trendingWrap');
   if (trending) trending.style.display = filtering ? 'none' : '';
 
@@ -8064,10 +8065,13 @@ function renderPlayerResults() {
 
   const matches = pool
     .filter(pid => {
-      if (byFa) {
+      // The year filter stands on its own: narrow to 2028, then sort that set however
+      // you like. No year ticked means no filter.
+      if (years.length) {
         const y = plFaYear(pid);
-        return y != null && years.indexOf(y) !== -1;
+        if (y == null || years.indexOf(y) === -1) return false;
       }
+      if (byFa) return plFaYear(pid) != null;
       return o.sort === 'value' || sortVal[pid] != null;
     })
     .sort((a, b) => {
@@ -8086,9 +8090,7 @@ function renderPlayerResults() {
   if (!matches.length) {
     box.innerHTML = (o.basis === 'week' && !(o.weeks || []).length)
       ? '<div class="empty">No weeks selected — tick the weeks you want counted.</div>'
-      : (byFa && !years.length
-        ? '<div class="empty">No years selected — tick the years you want to see.</div>'
-        : '<div class="empty">No players match.</div>');
+      : '<div class="empty">No players match.</div>';
     return;
   }
 
