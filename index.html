@@ -1868,6 +1868,8 @@ function freshState() {
     tbTap:(function(){ try { return localStorage.getItem('ff.tbTap') === 'view' ? 'view' : 'add'; } catch(e) { return 'add'; } })(),
     playerStats:{},
     playerCardPid:null,
+    teamCardRid:null,
+    cards:[],
     playerCardSeason:null,
     activeTab:(function(){ try { return localStorage.getItem('ff.tab') || 'league'; } catch(e) { return 'league'; } })(),
     // Which sibling view is selected inside each primary destination; remembered per tab so
@@ -2875,11 +2877,15 @@ function teamCardContent(rosterId) {
 
 function openTeamCard(rosterId) {
   const root = document.getElementById('modalRoot');
+  cardRemember('team', rosterId);
+  state.teamCardRid = String(rosterId);
+  state.playerCardPid = null;
+  state.matchupCardRid = null;
 
   root.innerHTML = `
     <div class="modal-overlay" id="teamModalOverlay" onclick="if (event.target === this) closeTeamCard()">
       <div class="modal-card">
-        <button class="back-btn" onclick="closeTeamCard()">&larr; Back</button>
+        ${cardBackHtml()}
         ${teamCardContent(rosterId)}
       </div>
     </div>
@@ -3006,11 +3012,59 @@ function openTeamPage(rid) {
   showTab('teams', 'myteam');
 }
 
+/* ---------- card stack ----------
+   Cards open on top of one another: a player from a matchup, then another player from a
+   trade on that player's card. Back used to close the whole lot and drop you back on the
+   page behind, so following a trade from Rachaad White to Roman Wilson and back meant
+   finding White again by hand. It now steps back one card at a time, naming where it is
+   going, and only closes once there is nothing underneath. */
+let _cardGoingBack = false;
+
+function cardStack() { if (!state.cards) state.cards = []; return state.cards; }
+
+// The card on screen right now, if any.
+function cardHere() {
+  if (state.playerCardPid)  return { kind:'player',  id:String(state.playerCardPid), label:playerDisplayName(state.playerCardPid) };
+  if (state.matchupCardRid) return { kind:'matchup', id:String(state.matchupCardRid), label:teamName(state.matchupCardRid) };
+  if (state.teamCardRid)    return { kind:'team',    id:String(state.teamCardRid), label:teamName(state.teamCardRid) };
+  return null;
+}
+
+/* Called synchronously at the top of every opener, before it awaits anything, so the
+   card being replaced is on the stack by the time anything else can run. */
+function cardRemember(kind, id) {
+  const here = cardHere();
+  if (_cardGoingBack || !here) return;
+  if (here.kind === kind && here.id === String(id)) return;   // reopening the same card
+  cardStack().push(here);
+}
+
+function cardBackHtml() {
+  const st = cardStack();
+  const prev = st[st.length - 1];
+  return `<button class="back-btn" onclick="cardBack()">&larr; ${prev ? escHtml(prev.label) : 'Back'}</button>`;
+}
+
+function cardBack() {
+  const prev = cardStack().pop();
+  if (!prev) return closeTeamCard();
+  _cardGoingBack = true;
+  // Each opener records its predecessor synchronously, so the flag can come back down
+  // straight away without waiting for the card's data to load.
+  if (prev.kind === 'player') openPlayerCard(prev.id);
+  else if (prev.kind === 'matchup') openMatchup(prev.id);
+  else openTeamCard(prev.id);
+  _cardGoingBack = false;
+}
+
 function closeTeamCard() {
   const root = document.getElementById('modalRoot');
   if (root) root.innerHTML = '';
   document.body.classList.remove('modal-open');
   state.matchupCardRid = null;
+  state.playerCardPid = null;
+  state.teamCardRid = null;
+  state.cards = [];
   if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
 }
 
@@ -5877,18 +5931,21 @@ async function openPlayerCard(pid) {
   pid = String(pid);
   const root = document.getElementById('modalRoot');
   if (!root) return;
+  cardRemember('player', pid);
+  state.playerCardPid = pid;
+  state.matchupCardRid = null;
+  state.teamCardRid = null;
 
   root.innerHTML = `
     <div class="modal-overlay" onclick="if (event.target === this) closeTeamCard()">
       <div class="modal-card">
-        <button class="back-btn" onclick="closeTeamCard()">&larr; Back</button>
+        ${cardBackHtml()}
         <div id="playerCardBody"><div class="status"><div class="spinner"></div><p>Loading player…</p></div></div>
       </div>
     </div>
   `;
   document.body.classList.add('modal-open');
 
-  state.playerCardPid = pid;
   state.playerCardSeason = state.playerCardSeason || gameLogSeasons()[0];
 
   try {
@@ -6971,11 +7028,14 @@ async function openMatchup(rosterId) {
   if (!root) return;
   if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
   state.mcBest = false;          // every card opens with the best lineup collapsed
+  cardRemember('matchup', rosterId);
   state.matchupCardRid = String(rosterId);
+  state.playerCardPid = null;
+  state.teamCardRid = null;
   root.innerHTML = `
     <div class="modal-overlay" onclick="if (event.target === this) closeTeamCard()">
       <div class="modal-card">
-        <button class="back-btn" onclick="closeTeamCard()">&larr; Back</button>
+        ${cardBackHtml()}
         <div id="matchupCardBody"><div class="status"><div class="spinner"></div><p>Loading matchup…</p></div></div>
       </div>
     </div>`;
