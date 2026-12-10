@@ -1550,6 +1550,17 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .tx-seg-b.on { background:rgba(74,157,232,.2); color:var(--accent2);
   box-shadow:inset 0 0 0 1px rgba(74,157,232,.45); }
 .tx-then { font-size:10px; color:var(--muted); font-weight:600; }
+/* A regraded card has to be unmistakable: it is a what-if, not the record. */
+.tx-trade.tx-alt { outline:1px dashed rgba(74,157,232,.55); outline-offset:2px;
+  background:linear-gradient(180deg, rgba(74,157,232,.08), rgba(74,157,232,0) 120px); }
+.tx-badge.today { background:rgba(74,157,232,.2); color:var(--accent2);
+  box-shadow:inset 0 0 0 1px rgba(74,157,232,.5); }
+.tx-whatif { display:flex; align-items:baseline; gap:8px; margin:6px 0 8px;
+  padding:6px 9px; border-radius:8px; background:rgba(74,157,232,.1);
+  border:1px solid rgba(74,157,232,.28); font-size:11px; color:var(--text); line-height:1.45; }
+.tx-whatif-tag { flex:none; font-size:9px; font-weight:800; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--accent2); }
+.tx-whatif b { color:var(--accent2); }
 .tx-other-total { color:var(--muted); }
 .tx-aged { margin-top:4px; font-size:11px; color:var(--muted); }
 .tx-aged b.pos { color:var(--green); }
@@ -5609,11 +5620,20 @@ function tradeCardHtml(tr, opts) {
   const otherSide = rid => other ? (other.sides || []).find(x => String(x.rid) === String(rid)) : null;
   const itemKey = it => (it.pid ? 'p' + it.pid : 'l' + (it.label || ''));
   const recLabel = frozen ? 'At the time' : 'When recorded';
-  const grade = data.grade;
-  const spineCls = data.spineCls;
+  /* Showing a reading that is not the official one — today's figures on a settled trade,
+     or the earlier capture on a pending one. The card regrades to match what it is
+     showing, and says plainly that it has. */
+  const offOfficial = !!recorded && (frozen ? nowOn : !nowOn);
+  /* The card grades whatever it is showing. Switching to Today genuinely regrades the
+     deal — winner, margin and both side letters — rather than swapping the numbers
+     under a grade that no longer describes them. */
+  const grade = primary.grade;
+  const spineCls = primary.spineCls;
   // A pending trade has no final winner yet, so don't crown one.
-  const winner = (!pending && data.winnerRid) ? (data.sides || []).find(s => String(s.rid) === String(data.winnerRid)) : null;
-  const wonBy = data.wonBy || 0;
+  const winner = (!pending && primary.winnerRid) ? (primary.sides || []).find(s => String(s.rid) === String(primary.winnerRid)) : null;
+  const wonBy = primary.wonBy || 0;
+  // The official reading, kept to state alongside whenever it is not the one on show.
+  const offWinner = (!pending && data.winnerRid) ? (data.sides || []).find(s => String(s.rid) === String(data.winnerRid)) : null;
 
   // Resolve names live (by roster id) so person/name fixes apply even to already-frozen
   // cards; the frozen snapshot's stored name is only a fallback.
@@ -5624,14 +5644,17 @@ function tradeCardHtml(tr, opts) {
   const sides = primary.sides;
   const matchup = sides.map(s => escHtml(nameOf(s))).join(' <span class="tx-x">&#8644;</span> ');
   const winPill = winner ? `<span class="tx-winner">${escHtml(nameOf(winner))} +${Math.round(wonBy * 100)}%</span>` : '';
-  const statusBadge = frozen
-    ? `<span class="tx-badge frozen" title="Grade locked at trade value — won't change">Final</span>`
-    : (pending ? `<span class="tx-badge pending" title="Locks once the traded pick is drafted">Pending</span>` : '');
+  const statusBadge = offOfficial
+    ? `<span class="tx-badge today" title="A what-if on today's values — nothing stored changes">${
+        nowOn ? "Today's grade" : 'Earlier grade'}</span>`
+    : (frozen
+        ? `<span class="tx-badge frozen" title="Grade locked at trade value — won't change">Final</span>`
+        : (pending ? `<span class="tx-badge pending" title="Locks once the traded pick is drafted">Pending</span>` : ''));
 
   // Per-side letter grade: how the deal graded for THAT side (winner ~A+, the shorted side lower).
   const sideGrade = s => tbGrade(s.net / Math.max(s.total, s.sent, 1));
 
-  let html = `<div class="tx-card tx-trade ${spineCls}${pending ? ' pending' : ''}${nowOn ? ' tx-now' : ''}"
+  let html = `<div class="tx-card tx-trade ${spineCls}${pending ? ' pending' : ''}${nowOn ? ' tx-now' : ''}${offOfficial ? ' tx-alt' : ''}"
        data-tx="${escHtml(String(tr.id))}"${hl ? ` data-hl="${escHtml(hl)}"` : ''}>
     <div class="tx-head">
       <span class="tx-matchup">${matchup}</span>
@@ -5647,6 +5670,15 @@ function tradeCardHtml(tr, opts) {
           onclick="txSetNow('${escHtml(String(tr.id))}', true, event)">Today</button>
       </span>` : ''}
     </div>
+    ${offOfficial ? `<div class="tx-whatif">
+      <span class="tx-whatif-tag">What if</span>
+      <span>${nowOn
+        ? `Regraded on today's values. ${frozen
+            ? `The grade on record, from ${escHtml(String(recWhen))}, is <b>${escHtml(data.grade || '')}</b>${
+                offWinner ? ` — ${escHtml(nameOf(offWinner))} by ${Math.round((data.wonBy || 0) * 100)}%` : ' — even'}.`
+            : `This trade still can't be graded for real until the pick is drafted.`}`
+        : `Graded on the values recorded ${escHtml(String(recWhen))}, not today's.`}</span>
+    </div>` : ''}
     <div class="th-sides">`;
 
   sides.forEach(s => {
