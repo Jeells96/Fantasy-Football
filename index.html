@@ -1564,7 +1564,6 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .tx-whatif-tag { flex:none; font-size:9px; font-weight:800; letter-spacing:.06em;
   text-transform:uppercase; color:var(--accent2); }
 .tx-whatif b { color:var(--accent2); }
-.tx-other-total { color:var(--muted); }
 .tx-aged { margin-top:4px; font-size:11px; color:var(--muted); }
 .tx-aged b.pos { color:var(--green); }
 .tx-aged b.neg { color:var(--danger); }
@@ -5705,8 +5704,7 @@ function tradeCardHtml(tr, opts) {
           : fmt(it.value);
         return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${valHtml}</span></div>`;
       }).join('') || '<div class="tb-meta">—</div>'}
-      <div class="tb-side-total">${ls ? (nowOn ? 'Current' : 'Trade day') + ': ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
-      ${ls ? `<div class="tb-side-total tx-other-total">${nowOn ? 'Trade day' : 'Current'}: Gets ${fmt(ls.total)}${ls.adj ? ` <span class="tb-adj-inline${ls.adj < 0 ? ' neg' : ''}">${ls.adj > 0 ? '+' : '−'}${fmt(Math.abs(ls.adj))} adj</span>` : ''} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
+      <div class="tb-side-total">Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
     </div>`;
   });
 
