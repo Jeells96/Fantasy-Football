@@ -6452,19 +6452,25 @@ function leagueDraftOrder() {
   ids.filter(id => !playoffSet[id]).sort((a, b) => possible(a) - possible(b))
     .forEach(id => order.push({ id: id, pick: order.length + 1, basis: 'Missed playoffs · ' + possible(id).toFixed(0) + ' pts possible' }));
 
-  // Picks 5–6: semifinal losers, by points possible in the 3rd-place game only.
+  /* Picks 5–6: the two semifinal losers, split by points possible in the 3rd-place game
+     and nothing else — the one week of the playoffs that counts towards this order. */
   const thirdMatch = wb.find(m => m.p === 3);
   const thirdWeek = thirdMatch ? d.pstart + ((thirdMatch.r || 2) - 1) : null;
-  const gamePP = id => {
-    const wk = thirdWeek && d.byWeek[thirdWeek];
-    const m = wk && wk.find(x => String(x.roster_id) === id);
-    return m ? bestBallPoints(m.players_points || {}) : possible(id);
-  };
-  Object.keys(playoffSet).filter(id => id !== champ && id !== runnerUp)
-    .sort((a, b) => gamePP(a) - gamePP(b))
+  const losers = Object.keys(playoffSet).filter(id => id !== champ && id !== runnerUp);
+  const thirdRows = (thirdWeek && d.byWeek[thirdWeek]) || [];
+  const gameRow = id => thirdRows.find(x => String(x.roster_id) === id);
+  /* Both sides have to be measured the same way. If either team's row for that week is
+     missing, one figure would be a single game and the other a whole season — a
+     hundred-odd points against two thousand — and the order would come out of that
+     mismatch rather than the game. Fall back for both or neither. */
+  const haveGame = losers.length > 0 && losers.every(id => gameRow(id));
+  const gamePP = id => haveGame ? bestBallPoints(gameRow(id).players_points || {}) : possible(id);
+  losers.sort((a, b) => gamePP(a) - gamePP(b))
     .forEach(id => order.push({
       id: id, pick: order.length + 1,
-      basis: '3rd-place game · ' + gamePP(id).toFixed(0) + ' pts possible in that matchup'
+      basis: haveGame
+        ? '3rd-place game · ' + gamePP(id).toFixed(0) + ' pts possible in that matchup'
+        : 'Semifinal loser · no 3rd-place game found, ranked on ' + possible(id).toFixed(0) + ' regular-season pts possible'
     }));
 
   order.push({ id: runnerUp, pick: order.length + 1, basis: 'Runner-up' });
