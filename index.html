@@ -1542,6 +1542,9 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .pc-news .news-story + .news-story { border-top:1px solid rgba(255,255,255,.07); }
 .pc-news-wait { padding:14px 0; }
 .ms-age { font-size:10px; font-weight:700; color:var(--muted); vertical-align:1px; }
+.pick-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(158px, 1fr)); gap:8px; margin-top:6px; }
+.tb-pcard.pick-static { cursor:default; }
+.tb-pcard.pick-static:hover { border-color:var(--border); }
 .tx-seg { margin-left:auto; display:inline-flex; background:rgba(255,255,255,.04);
   border:1px solid rgba(255,255,255,.12); border-radius:999px; padding:2px; gap:2px; }
 .tx-seg-b { background:none; border:0; color:var(--muted); border-radius:999px; padding:3px 9px;
@@ -5613,17 +5616,17 @@ function tradeCardHtml(tr, opts) {
      capture taken the first time we saw the trade. Either way it is only ever shown
      beside today's figures, never written back. */
   const recorded = frozen || ((state.pendingSnaps || {})[tr.id]);
-  const nowOn = txShowingNow(tr.id, !frozen);         // pending cards lead with today
+  // Every card opens on the grade as it stood when the trade was made.
+  const nowOn = txShowingNow(tr.id, false);
   const liveData = recorded ? computeTradeSides(tr, true, M, th) : data;
   const primary = nowOn ? liveData : (recorded || liveData);
   const other = recorded ? (nowOn ? recorded : liveData) : null;
   const otherSide = rid => other ? (other.sides || []).find(x => String(x.rid) === String(rid)) : null;
   const itemKey = it => (it.pid ? 'p' + it.pid : 'l' + (it.label || ''));
-  const recLabel = frozen ? 'At the time' : 'When recorded';
-  /* Showing a reading that is not the official one — today's figures on a settled trade,
-     or the earlier capture on a pending one. The card regrades to match what it is
-     showing, and says plainly that it has. */
-  const offOfficial = !!recorded && (frozen ? nowOn : !nowOn);
+  const recLabel = 'Grade on Trade Day', nowLabel = 'Current Grade';
+  // Showing today's values instead of the ones on record. The card regrades to match
+  // what it is showing, and says plainly that it has.
+  const offOfficial = !!recorded && nowOn;
   /* The card grades whatever it is showing. Switching to Today genuinely regrades the
      deal — winner, margin and both side letters — rather than swapping the numbers
      under a grade that no longer describes them. */
@@ -5645,8 +5648,7 @@ function tradeCardHtml(tr, opts) {
   const matchup = sides.map(s => escHtml(nameOf(s))).join(' <span class="tx-x">&#8644;</span> ');
   const winPill = winner ? `<span class="tx-winner">${escHtml(nameOf(winner))} +${Math.round(wonBy * 100)}%</span>` : '';
   const statusBadge = offOfficial
-    ? `<span class="tx-badge today" title="A what-if on today's values — nothing stored changes">${
-        nowOn ? "Today's grade" : 'Earlier grade'}</span>`
+    ? `<span class="tx-badge today" title="A what-if on today's values — nothing stored changes">Current grade</span>`
     : (frozen
         ? `<span class="tx-badge frozen" title="Grade locked at trade value — won't change">Final</span>`
         : (pending ? `<span class="tx-badge pending" title="Locks once the traded pick is drafted">Pending</span>` : ''));
@@ -5667,17 +5669,15 @@ function tradeCardHtml(tr, opts) {
           onclick="txSetNow('${escHtml(String(tr.id))}', false, event)">${recLabel}</button>
         <button class="tx-seg-b${nowOn ? ' on' : ''}" aria-pressed="${nowOn}"
           title="What these pieces are worth today${escHtml(frozen ? " — the grade above doesn't change" : '')}"
-          onclick="txSetNow('${escHtml(String(tr.id))}', true, event)">Today</button>
+          onclick="txSetNow('${escHtml(String(tr.id))}', true, event)">${nowLabel}</button>
       </span>` : ''}
     </div>
     ${offOfficial ? `<div class="tx-whatif">
       <span class="tx-whatif-tag">What if</span>
-      <span>${nowOn
-        ? `Regraded on today's values. ${frozen
-            ? `The grade on record, from ${escHtml(String(recWhen))}, is <b>${escHtml(data.grade || '')}</b>${
-                offWinner ? ` — ${escHtml(nameOf(offWinner))} by ${Math.round((data.wonBy || 0) * 100)}%` : ' — even'}.`
-            : `This trade still can't be graded for real until the pick is drafted.`}`
-        : `Graded on the values recorded ${escHtml(String(recWhen))}, not today's.`}</span>
+      <span>Regraded on today's values. ${frozen
+        ? `The grade on record, from ${escHtml(String(recWhen))}, is <b>${escHtml(data.grade || '')}</b>${
+            offWinner ? ` — ${escHtml(nameOf(offWinner))} by ${Math.round((data.wonBy || 0) * 100)}%` : ' — even'}.`
+        : `This trade still can't be graded for real until the pick is drafted.`}</span>
     </div>` : ''}
     <div class="th-sides">`;
 
@@ -5705,8 +5705,8 @@ function tradeCardHtml(tr, opts) {
           : fmt(it.value);
         return `<div class="tb-row${rowCls}${it.via ? ' tb-row-pick' : ''}"><span>${asset}</span><span class="tb-val">${valHtml}</span></div>`;
       }).join('') || '<div class="tb-meta">—</div>'}
-      <div class="tb-side-total">${ls ? escHtml(nowOn ? 'Today' : recLabel) + ': ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
-      ${ls ? `<div class="tb-side-total tx-other-total">${escHtml(nowOn ? recLabel : 'Today')}: Gets ${fmt(ls.total)}${ls.adj ? ` <span class="tb-adj-inline${ls.adj < 0 ? ' neg' : ''}">${ls.adj > 0 ? '+' : '−'}${fmt(Math.abs(ls.adj))} adj</span>` : ''} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
+      <div class="tb-side-total">${ls ? (nowOn ? 'Current' : 'Trade day') + ': ' : ''}Gets ${fmt(s.total)}${s.adj ? ` <span class="tb-adj-inline${s.adj < 0 ? ' neg' : ''}" title="Value Adjustment: consolidating into fewer, more elite pieces is worth a premium; shedding a stud for a pile is charged that premium">${s.adj > 0 ? '+' : '−'}${fmt(Math.abs(s.adj))} adj</span>` : ''} · Gave ${fmt(s.sent)} · Net <span class="tb-net ${s.net > 1 ? 'pos' : (s.net < -1 ? 'neg' : '')}">${s.net >= 0 ? '+' : ''}${fmt(s.net)}</span></div>
+      ${ls ? `<div class="tb-side-total tx-other-total">${nowOn ? 'Trade day' : 'Current'}: Gets ${fmt(ls.total)}${ls.adj ? ` <span class="tb-adj-inline${ls.adj < 0 ? ' neg' : ''}">${ls.adj > 0 ? '+' : '−'}${fmt(Math.abs(ls.adj))} adj</span>` : ''} · Gave ${fmt(ls.sent)} · Net <span class="tb-net ${ls.net > 1 ? 'pos' : (ls.net < -1 ? 'neg' : '')}">${ls.net >= 0 ? '+' : ''}${fmt(ls.net)}</span></div>` : ''}
     </div>`;
   });
 
@@ -5730,8 +5730,8 @@ function tradeCardHtml(tr, opts) {
       return `${escHtml(nameOf(rs))} <b class="${d > 1 ? 'pos' : (d < -1 ? 'neg' : '')}">${d >= 0 ? '+' : ''}${fmt(d)}</b>`;
     }).filter(Boolean).join(' · ');
     html += `<div class="tx-line tx-aged">${frozen
-      ? `Graded ${escHtml(String(recWhen))} and the grade stands.`
-      : `Recorded ${escHtml(String(recWhen))}; this trade can't be graded until the pick is drafted.`}
+      ? `Graded ${escHtml(String(recWhen))} and that grade stands.`
+      : `Values recorded ${escHtml(String(recWhen))}; this trade can't be graded until the pick is drafted.`}
       Net since then: ${moved}</div>`;
   }
   html += `</div>`;
@@ -8912,6 +8912,7 @@ async function loadMyTeamScores(rid, quiet) {
   html += section('Bench', G.bench, 'Bench is empty.');
   if (G.ir.length) html += section('Injured reserve', G.ir, '');
   if (G.taxi.length) html += section('Taxi squad', G.taxi, '');
+  html += picksSectionHtml(rid);
   html += `<div class="tb-meta" style="margin-top:10px">Big figure is live points, the small one is Sleeper's projection for the week. A dash means the game hasn't kicked off.</div>`;
   target.innerHTML = html;
 
@@ -9154,15 +9155,27 @@ function paintMyTeamNews() {
   }
 
   // Draft picks after the roster.
-  const picks = coachPicks(rid);
-  html += `<div class="detail-title">Draft Picks</div>`;
-  html += picks.length
-    ? `<div class="roster-list">` + picks.map(pk =>
-        `<div class="roster-row"><span><span class="pos-badge pos-pick">PICK</span> ${pk.label}${pk.via ? ` <span class="tb-meta">via ${escHtml(pk.via)}</span>` : ''}</span><span class="tb-val">${Math.round(pk.value).toLocaleString()}</span></div>`
-      ).join('') + `</div>`
-    : `<div class="empty">No tradeable draft picks.</div>`;
+  html += picksSectionHtml(rid);
 
   target.innerHTML = html;
+}
+
+/* A roster's draft picks, drawn as the cards the trade builder uses — same badge, same
+   value in the corner, same tier/estimated wording — so a pick reads the same wherever
+   you meet it. Not clickable here: this is a roster, not a trade being built. */
+function picksSectionHtml(rid) {
+  const picks = coachPicks(rid);
+  let html = `<div class="ms-sec">Draft picks <span class="tb-meta">${picks.length}</span></div>`;
+  if (!picks.length) return html + `<div class="empty">No tradeable draft picks.</div>`;
+  html += `<div class="pick-grid">`;
+  picks.forEach(pk => {
+    const viaTxt = pk.via ? ` <span class="tb-meta">via ${escHtml(pk.via)}</span>` : '';
+    html += `<div class="tb-pcard pick-static">
+      <div class="tb-pcard-top"><span class="pos-badge pos-pick">PICK</span><span class="tb-val" style="margin-left:auto">${Math.round(pk.value).toLocaleString()}</span></div>
+      <div class="tb-pcard-name">${escHtml(pk.label)}${viaTxt}</div>
+    </div>`;
+  });
+  return html + `</div>`;
 }
 
 /* One News row, built on the same grid as a Scores row: slot, name, a figure on the right
