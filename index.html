@@ -1542,6 +1542,37 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .pc-news .news-story + .news-story { border-top:1px solid rgba(255,255,255,.07); }
 .pc-news-wait { padding:14px 0; }
 .ms-age { font-size:10px; font-weight:700; color:var(--muted); vertical-align:1px; }
+/* Player card: team depth chart */
+.dp-wrap { margin:10px 0; }
+.dp-body { padding:4px 10px 10px; }
+.dp-row { display:grid; grid-template-columns:44px 1fr; gap:8px; align-items:start;
+  padding:5px 0; border-bottom:1px solid rgba(30,39,64,.6); }
+.dp-slot { font-size:10px; font-weight:800; letter-spacing:.04em; color:var(--accent); padding-top:3px; }
+.dp-men { display:flex; flex-wrap:wrap; gap:5px; }
+.dp-man { display:inline-flex; align-items:baseline; gap:4px; padding:3px 7px; border-radius:6px;
+  background:var(--surface); border:1px solid var(--border); cursor:pointer; font-size:11px; }
+.dp-man.self { border-color:var(--accent); background:rgba(232,200,74,.1); }
+.dp-name { font-weight:600; }
+.dp-age { font-size:9px; color:var(--muted); }
+.dp-inj { font-size:8px; font-weight:800; color:var(--danger); }
+.dp-own { font-size:9px; color:var(--accent2); }
+.dp-head { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--muted); margin:10px 0 2px; }
+.dp-note { margin-top:8px; }
+/* Live: daily leaders */
+.lv-lead { max-height:330px; overflow-y:auto; }
+.lv-ld { display:grid; grid-template-columns:auto auto 1fr auto; gap:3px 7px; align-items:center;
+  padding:5px 8px; border-bottom:1px solid rgba(30,39,64,.6); cursor:pointer; }
+.lv-ld:active { background:rgba(255,255,255,.05); }
+.lv-ld.me { background:rgba(232,200,74,.06); }
+.lv-ld-rk { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:18px; }
+.lv-ld-pos { font-size:9px; }
+.lv-ld-name { font-weight:600; font-size:.88rem; overflow-wrap:anywhere; }
+.lv-ld-pts { font-variant-numeric:tabular-nums; font-size:.95rem; }
+.lv-ld-pts.done { color:var(--green); } .lv-ld-pts.live { color:var(--accent); } .lv-ld-pts.pre { color:var(--muted); }
+.lv-ld-sub { grid-column:3; font-size:10px; }
+.lv-ld-own { grid-column:4; justify-self:end; font-size:10px; color:var(--muted); }
+.lv-ld-own.me { color:var(--accent); }
 .pick-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(158px, 1fr)); gap:8px; margin-top:6px; }
 .tb-pcard.pick-static { cursor:default; }
 .tb-pcard.pick-static:hover { border-color:var(--border); }
@@ -6205,6 +6236,75 @@ function pcNewsHtml(pid) {
     </div>`).join('') + `</div>`;
 }
 
+/* ---------- player card: team depth chart ----------
+   Sleeper ships depth_chart_position and depth_chart_order on every player, so the chart
+   is already in the data the app loads — no extra request. Receiver slots come through as
+   LWR/RWR/SWR, which say which side of the formation rather than which receiver, so they
+   are grouped and numbered WR1..WRn by the order of their best player, the way Sleeper's
+   own card reads. */
+const DEPTH_OFF = ['QB', 'RB', 'WR', 'TE', 'K'];
+const DEPTH_WR_SLOTS = ['LWR', 'RWR', 'SWR'];
+
+function depthChartFor(team) {
+  if (!team) return null;
+  const rows = {};
+  Object.keys(state.players).forEach(pid => {
+    const pl = state.players[pid];
+    if (!pl || pl.team !== team) return;
+    const slot = pl.depth_chart_position, ord = pl.depth_chart_order;
+    if (!slot || ord == null) return;
+    (rows[slot] = rows[slot] || []).push({ pid: pid, ord: Number(ord) });
+  });
+  Object.keys(rows).forEach(k => rows[k].sort((a, b) => a.ord - b.ord));
+
+  const best = k => (rows[k] && rows[k].length ? rows[k][0].ord : 99);
+  const out = [];
+  if (rows.QB) out.push({ label: 'QB', men: rows.QB });
+  if (rows.RB) out.push({ label: 'RB', men: rows.RB });
+  DEPTH_WR_SLOTS.filter(k => rows[k]).sort((a, b) => best(a) - best(b))
+    .forEach((k, i) => out.push({ label: 'WR' + (i + 1), men: rows[k] }));
+  if (rows.TE) out.push({ label: 'TE', men: rows.TE });
+  if (rows.K) out.push({ label: 'K', men: rows.K });
+
+  const defSlots = Object.keys(rows).filter(k => DEPTH_OFF.indexOf(k) === -1 && DEPTH_WR_SLOTS.indexOf(k) === -1);
+  const def = defSlots.sort().map(k => ({ label: k, men: rows[k] }));
+  return { off: out, def: def };
+}
+
+function depthManHtml(m, selfPid) {
+  const pl = state.players[m.pid] || {};
+  const age = pl.age ? `<span class="dp-age">${pl.age}</span>` : '';
+  const inj = pl.injury_status ? `<span class="dp-inj">${escHtml(String(pl.injury_status).slice(0, 3)).toUpperCase()}</span>` : '';
+  const own = ownerOfPlayer(m.pid);
+  const me = String(m.pid) === String(selfPid);
+  return `<span class="dp-man ${me ? 'self' : ''}" onclick="event.stopPropagation();openPlayerCard('${m.pid}')">
+    <span class="dp-name">${escHtml(playerDisplayName(m.pid))}</span>${age}${inj}${
+    own ? `<span class="dp-own">${escHtml(teamName(own))}</span>` : ''}</span>`;
+}
+
+function depthChartHtml(pid) {
+  const p = state.players[String(pid)] || {};
+  const team = p.team;
+  if (!team) return '';
+  const d = depthChartFor(team);
+  if (!d || !d.off.length) return '';
+  const section = list => list.map(r => `<div class="dp-row">
+      <span class="dp-slot">${escHtml(r.label)}</span>
+      <span class="dp-men">${r.men.slice(0, 4).map(m => depthManHtml(m, pid)).join('')}</span>
+    </div>`).join('');
+  return `<details class="lr-cat dp-wrap">
+    <summary class="lr-cat-sum">
+      <span class="lr-cat-title">${escHtml(team)} depth chart</span>
+      <span class="lr-cat-lead">starters first · tap a name</span>
+    </summary>
+    <div class="dp-body">
+      ${section(d.off)}
+      ${d.def.length ? `<div class="dp-head">Defence</div>` + section(d.def) : ''}
+      <div class="tb-meta dp-note">Sleeper's depth chart for ${escHtml(team)}. Anyone rostered in this league is tagged with their manager.</div>
+    </div>
+  </details>`;
+}
+
 function playerCardHtml(pid) {
   pid = String(pid);
   const M = buildValueModel();
@@ -6249,6 +6349,7 @@ function playerCardHtml(pid) {
       </summary>
       ${breakdown}
     </details>
+    ${depthChartHtml(pid)}
     <div class="detail-title">Game Log</div>
     <div id="glArea"><div class="status"><div class="spinner"></div><p>Loading game log…</p></div></div>
     <div class="detail-title">Fantasy Team History</div>
@@ -7528,6 +7629,38 @@ function livePlayPoints(stats) {
   return Math.round(t * 100) / 100;
 }
 
+/* ---------- team defence scoring ----------
+   A defence is scored off a different set of keys from a player. Its weekly stat line
+   carries the whole team's defensive production — tackles, QB hits, passes defended,
+   three-and-outs — and the league scores several of those for individual defenders,
+   so running the generic scorer over it inflates every defence. Only these keys, plus
+   the points-allowed and yards-allowed brackets, belong to the DST itself.
+
+   Checked against the league's own players_points for every team defence that was in a
+   lineup in weeks 11, 12 and 13: 74 of 74 exact. */
+const DST_KEYS = ['sack','int','fum_rec','ff','safe','blk_kick','def_td','def_2pt',
+                  'def_st_td','def_st_ff','def_st_fum_rec','st_td','st_ff','st_fum_rec',
+                  'fum_rec_td'];
+function isDefPid(pid) {
+  const pl = state.players[String(pid)];
+  return !!pl && pl.position === 'DEF';
+}
+function defPlayPoints(stats) {
+  const sc = (state.league && state.league.scoring_settings) || {};
+  let t = 0;
+  Object.keys(stats || {}).forEach(k => {
+    if (!sc[k]) return;
+    if (DST_KEYS.indexOf(k) !== -1 || k.indexOf('pts_allow_') === 0 || k.indexOf('yds_allow_') === 0) {
+      t += sc[k] * stats[k];
+    }
+  });
+  return Math.round(t * 100) / 100;
+}
+// Points for any entity, defence or player, from a stat line.
+function anyPlayPoints(pid, stats) {
+  return isDefPid(pid) ? defPlayPoints(stats) : livePlayPoints(stats);
+}
+
 // A short, readable version of what a player did on the play.
 const LIVE_STAT_LABELS = [
   ['pass_yd','pass yd'], ['pass_td','pass TD'], ['pass_int','INT'],
@@ -7536,6 +7669,23 @@ const LIVE_STAT_LABELS = [
   ['fgm','FG'], ['xpm','XP'], ['fum_lost','FUM lost'], ['pass_sack','sacked'],
   ['pass_2pt','2PT'], ['rec_2pt','2PT'], ['rush_2pt','2PT']
 ];
+const DST_STAT_LABELS = [
+  ['sack','sack'], ['int','INT'], ['fum_rec','FUM rec'], ['ff','FF'],
+  ['def_td','DEF TD'], ['def_st_td','ST TD'], ['st_td','ST TD'], ['fum_rec_td','FUM TD'],
+  ['safe','safety'], ['blk_kick','blocked kick'],
+  ['def_st_ff','FF'], ['st_ff','FF'], ['def_st_fum_rec','ST FUM rec'], ['st_fum_rec','ST FUM rec']
+];
+function defStatLine(stats) {
+  const out = [], seen = {};
+  DST_STAT_LABELS.forEach(([k, label]) => {
+    const v = stats && stats[k];
+    if (!v || seen[label]) return;
+    seen[label] = 1;
+    out.push(v > 1 ? v + ' ' + label : label);
+  });
+  return out.join(', ');
+}
+
 function liveStatLine(stats) {
   const out = [];
   LIVE_STAT_LABELS.forEach(([k, label]) => {
@@ -7584,17 +7734,33 @@ async function liveFetchPlays() {
   // against all describe the same week of the same season.
   const season = String(statsSeason() || '');
   const type = String(st.season_type || 'regular');
+  /* currentNflWeek() answers 1 until BOTH the league and the NFL state have loaded. A
+     fetch on that answer pulled a whole completed week 1 into the feed — 1,770 plays that
+     then counted towards every running total, which is how a quarterback with 222 passing
+     yards came to be shown with 491. Wait for the week to be real. */
+  if (!season || !state.league || !st.season) return { week: null, plays: [] };
   const wk = currentNflWeek();
-  if (!season) return [];
   const r = await fetchGraphQL(
     '{plays(sport:"nfl",season:"' + season + '",season_type:"' + type + '",week:' + wk + ')' +
     '{play_id game_id time metadata play_stats{player_id stats}}}');
-  return (r && r.data && r.data.plays) || [];
+  return { week: season + '/' + wk, plays: (r && r.data && r.data.plays) || [] };
 }
 
-// Fold the raw plays into feed entries, skipping anything with no fantasy meaning.
-function liveIngestPlays(raw) {
+/* Fold the raw plays into feed entries, skipping anything with no fantasy meaning.
+   `fetched` is what liveFetchPlays returned: the week it asked for, and that week's plays.
+   The feed only ever holds one week, so a rollover — or a fetch that asked for the wrong
+   week — clears it instead of stirring two weeks together. */
+function liveIngestPlays(fetched) {
   const L = state.live;
+  const raw = (fetched && fetched.plays) || [];
+  const week = fetched && fetched.week;
+  if (!week) return;
+  if (L.week !== week) {
+    L.week = week;
+    L.plays = {};
+    L.feedIdx = null;
+    L.feedIdxBatch = null;
+  }
   if (L.batchNext == null) { L.batchNext = 1; L.batch = 0; }
   let added = 0;
   raw.forEach(p => {
@@ -7641,14 +7807,54 @@ function liveIngestPlays(raw) {
     (p.play_stats || []).forEach(ps => {
       const pid = String(ps.player_id || '');
       const pl = state.players[pid];
-      // Skips team-defence rows, and kickers — this league has no K slot.
-      if (!pl || ['QB','RB','WR','TE'].indexOf(pl.position) === -1) return;
+      if (!pl) return;
+      /* A team defence is a rostered asset like anyone else, so a sack, a turnover or a
+         defensive score belongs in the feed. Its rows also carry tackles, forced punts
+         and three-and-outs, which this league doesn't score — those would be a line on
+         every play, so a defence only appears when the play moved its score. */
+      if (pl.position === 'DEF') return;       // handled once per play, below
+      // Kickers are skipped — this league has no K slot.
+      if (['QB','RB','WR','TE'].indexOf(pl.position) === -1) return;
       const st = fixYards(ps.stats);
       const pts = livePlayPoints(st);
       const line = liveStatLine(st);
       if (!pts && !line) return;
       players.push({ pid: pid, pts: pts, line: line, stats: st, owner: ownerOfPlayer(pid) });
     });
+    /* The defence's share of the play. Sleeper books a sack, an interception and a lost
+       fumble against the OFFENSIVE player — pass_sack, pass_int, fum_lost — and the team
+       row it attaches carries mostly tackles and forced punts, which this league doesn't
+       score. Over a full week only two sacks reached a team row, so reading the defence
+       off the offence is the only way its score moves in step with the play that caused
+       it. Anything that is genuinely the defence's own (a defensive score, a safety, a
+       blocked kick) is taken from the team row, so neither is counted twice. */
+    const dstPid = String(md.opponent || '');
+    if (dstPid && isDefPid(dstPid)) {
+      const dst = {};
+      const bump = (k, n) => { if (n) dst[k] = (dst[k] || 0) + n; };
+      (p.play_stats || []).forEach(ps => {
+        const st = ps.stats || {};
+        const rid = String(ps.player_id || '');
+        if (rid === dstPid) {
+          // The defence's own row: only what cannot be read off the offence.
+          Object.keys(st).forEach(k => {
+            if (k === 'sack' || k === 'int' || k === 'fum_rec') return;
+            if (DST_KEYS.indexOf(k) !== -1) bump(k, Number(st[k]) || 0);
+          });
+          return;
+        }
+        if (!rid || !/^\d+$/.test(rid)) return;
+        bump('sack', Number(st.pass_sack) || 0);
+        bump('int', Number(st.pass_int) || 0);
+        bump('fum_rec', Number(st.fum_lost) || 0);
+      });
+      const dpts = defPlayPoints(dst);
+      const dline = defStatLine(dst);
+      if (dpts || dline) {
+        players.push({ pid: dstPid, pts: dpts, line: dline, stats: dst, owner: ownerOfPlayer(dstPid) });
+      }
+    }
+
     if (!players.length) {
       // No stats attached — recover who was involved from the description itself.
       liveNamesFromDesc(desc).forEach(nm => {
@@ -7827,16 +8033,21 @@ function liveDayStats(pid) {
   const F = liveFeedIndex()[pid] || null;
   if (!W) return F;
   if (!F) return W;
-  return livePlayPoints(F) > livePlayPoints(W) + 0.001 ? F : W;
+  return anyPlayPoints(pid, F) > anyPlayPoints(pid, W) + 0.001 ? F : W;
 }
 
 /* What that day is worth. Stats times this league's scoring reproduces Sleeper's own
-   players_points exactly for offensive players — checked against a full week, 263 of 265
-   agreed — but NOT for team defences, whose scoring is bracketed by points allowed. So
-   defences keep using the official figure. */
+   players_points exactly for offensive players — 263 of 265 over a full week — and, with
+   the defence-only key set, for team defences too: 74 of 74 across weeks 11-13. A
+   defence's brackets only exist in the weekly stat line, never in a single play, so its
+   running total comes from there rather than from summing the feed. */
 function liveDayPoints(pid) {
-  const pos = (state.players[String(pid)] || {}).position;
-  if (pos && pos !== 'DEF') {
+  pid = String(pid);
+  const pos = (state.players[pid] || {}).position;
+  if (pos === 'DEF') {
+    const W = (((state.weekStats || {}).byId) || {})[pid];
+    if (W) return defPlayPoints(W);
+  } else if (pos) {
     const st = liveDayStats(pid);
     if (st) return Math.round(livePlayPoints(st) * 100) / 100;
   }
@@ -7879,12 +8090,29 @@ function livePointsFor(pid, fallback) {
    that game and turns the first page into the game's top fantasy scorers; picking it
    again clears. game_id ties the two feeds together — the scores query and the plays
    query use the same ids. */
+const LIVE_PANES = ['matchups', 'nfl', 'leaders'];
+/* Which rows are shown at full strength rather than dimmed.
+   The dim/bright split marks what has just arrived. Watching the real feed, a poll's new
+   plays do not always belong at the top: Sleeper can deliver a play about a minute after
+   it happened, so it lands mid-list while the genuinely newest play sits above it from an
+   earlier poll — and that top row would then dim, which is what "the top play isn't
+   lit" looked like. So the newest play on screen is always lit, along with everything
+   that arrived in the latest refresh, wherever in the list it fell. */
+function liveIsFresh(e, i) {
+  return i === 0 || e.batch === state.live.batch;
+}
+
 function liveSetPane(p) {
-  state.live.pane = (p === 'nfl') ? 'nfl' : 'matchups';
+  state.live.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
   state.live.sig = '';
   livePaint();
 }
-function liveSwipe(dir) { liveSetPane(state.live.pane === 'nfl' ? 'matchups' : 'nfl'); }
+// Swipe walks the three panes in order rather than flipping between two.
+function liveSwipe(dir) {
+  const i = Math.max(0, LIVE_PANES.indexOf(state.live.pane || 'matchups'));
+  const n = LIVE_PANES.length;
+  liveSetPane(LIVE_PANES[(i + (dir < 0 ? n - 1 : 1)) % n]);
+}
 function liveSetGame(id) {
   const L = state.live;
   L.game = (L.game === String(id)) ? '' : String(id);
@@ -7935,6 +8163,72 @@ function liveGameLabel(g) {
   const d = new Date(g.kickoff);
   return d.toLocaleDateString(undefined, { weekday:'short' }) + ' ' +
          d.toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+}
+
+/* ---------- Live: daily leaders ----------
+   Everyone who has scored this week, best first, defences included — they are rostered
+   assets like anyone else. Points come from the same place the rest of the tab uses, so
+   a leader's figure matches their row in the feed and their line on a matchup card. */
+function liveLeaderRows() {
+  const byId = ((state.weekStats || {}).byId) || {};
+  const feed = liveFeedIndex();
+  const sel = state.live.game ? liveGameById(state.live.game) : null;
+  const inGame = {};
+  if (sel) {
+    [sel.home, sel.away].forEach(t => { if (t) inGame[t] = 1; });
+  }
+  const ids = {};
+  Object.keys(byId).forEach(k => ids[k] = 1);
+  Object.keys(feed).forEach(k => ids[k] = 1);
+
+  const rows = [];
+  Object.keys(ids).forEach(pid => {
+    const pl = state.players[pid];
+    if (!pl) return;
+    const pos = pl.position || '';
+    if (['QB','RB','WR','TE','DEF'].indexOf(pos) === -1) return;
+    // A selected game narrows this pane the way it narrows everything else.
+    if (sel && !inGame[pl.team || pid]) return;
+    const pts = liveDayPoints(pid);
+    if (pts == null || Math.abs(pts) < 0.005) return;
+    rows.push({ pid: pid, pts: pts, pos: pos, team: pl.team || pid, owner: ownerOfPlayer(pid) });
+  });
+  return rows.sort((a, b) => b.pts - a.pts);
+}
+
+function liveLeadersHtml() {
+  const L = state.live;
+  const mine = String(myRosterId() || '');
+  let rows = liveLeaderRows();
+  if (L.filter === 'rostered') rows = rows.filter(r => r.owner);
+  else if (L.filter === 'mine') rows = rows.filter(r => String(r.owner) === mine);
+  else if (L.filter === 'matchup') { const mset = liveMatchupRosters(); rows = rows.filter(r => r.owner && mset[String(r.owner)]); }
+  if (L.startersOnly) { const st = L.starters || {}; rows = rows.filter(r => r.owner && st[r.pid] === String(r.owner)); }
+  if (L.searchOn && L.search) {
+    const q = searchKey(L.search);
+    rows = rows.filter(r => searchKey(playerDisplayName(r.pid)).indexOf(q) !== -1);
+  }
+  if (!rows.length) return `<div class="lv-nfl"><div class="empty">Nobody has scored this week yet.</div></div>`;
+
+  const own = L.starters || {};
+  return `<div class="lv-lead">` + rows.slice(0, 80).map((r, i) => {
+    const g = gameFor(r.pid);
+    const done = g && g.status === 'complete';
+    const pre = !g || g.status === 'pre_game';
+    const line = r.pos === 'DEF'
+      ? defStatLine((((state.weekStats || {}).byId) || {})[r.pid] || {})
+      : statLineFor(r.pid);
+    return `<div class="lv-ld ${String(r.owner) === mine ? 'me' : ''}" onclick="openPlayerCard('${r.pid}')">
+      <span class="lv-ld-rk">${i + 1}</span>
+      <span class="lv-ld-pos pos-badge pos-${r.pos.toLowerCase()}">${r.pos}</span>
+      <span class="lv-ld-name">${escHtml(playerDisplayName(r.pid))}${playerInjuryTag(r.pid)}</span>
+      <b class="lv-ld-pts ${done ? 'done' : (pre ? 'pre' : 'live')}">${r.pts.toFixed(2)}</b>
+      <span class="lv-ld-sub tb-meta">${escHtml(r.team)}${line ? ' · ' + escHtml(line) : ''}</span>
+      <span class="lv-ld-own ${String(r.owner) === mine ? 'me' : ''}">${
+        r.owner ? escHtml(teamName(r.owner)) : 'free agent'}${
+        own[r.pid] ? ' <span class="live-slot start">START</span>' : ''}</span>
+    </div>`;
+  }).join('') + `</div>`;
 }
 
 function liveNflBoardHtml() {
@@ -8077,9 +8371,12 @@ function livePaint() {
      otherwise the counts would describe plays the filter has already removed. */
   const sel = L.game ? liveGameById(L.game) : null;
   if (L.game && !sel) L.game = '';
+  /* Newest first. play_time only has one-second resolution and roughly one play in
+     twelve shares its second with another, so a tie is settled by which arrived later —
+     otherwise a play that just landed could sort underneath one already on screen. */
   const all = Object.keys(L.plays).map(k => L.plays[k])
     .filter(e => !L.game || e.game === L.game)
-    .sort((a, b) => b.ts - a.ts);
+    .sort((a, b) => b.ts - a.ts || (b.batch || 0) - (a.batch || 0));
   const owners = e => e.players.filter(p => p.owner).map(p => String(p.owner));
   const keep = e => {
     if (L.filter === 'all') return true;
@@ -8138,19 +8435,22 @@ function livePaint() {
         </div>`;
       }).join('')}</div>`;
 
-    const onNfl = L.pane === 'nfl';
+    const pane = L.pane === 'nfl' ? 'nfl' : (L.pane === 'leaders' ? 'leaders' : 'matchups');
+    const onNfl = pane === 'nfl', onLeaders = pane === 'leaders';
     const cap = sel
       ? `${escHtml(sel.away || '')} @ ${escHtml(sel.home || '')} · ${escHtml(liveGameLabel(sel))} · feed and top scorers filtered · tap the game again to clear`
-      : (onNfl ? `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · tap a game to filter the feed`
+      : (onLeaders ? `wk ${sl.week} · every player's points this week, best first · tap a name for their card`
+         : onNfl ? `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · tap a game to filter the feed`
                : `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row`);
 
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
-        <button class="lv-tab ${onNfl ? '' : 'on'}" onclick="liveSetPane('matchups')">Matchups</button>
+        <button class="lv-tab ${pane === 'matchups' ? 'on' : ''}" onclick="liveSetPane('matchups')">Matchups</button>
         <button class="lv-tab ${onNfl ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
+        <button class="lv-tab ${onLeaders ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
       </div>
-      <div class="lv-slide">${onNfl ? liveNflBoardHtml() : page1}</div>
+      <div class="lv-slide">${onLeaders ? liveLeadersHtml() : (onNfl ? liveNflBoardHtml() : page1)}</div>
       <div class="live-cap">
         <span class="live-dot ${nLive ? 'on' : ''}"></span>
         <span>${cap}</span>
@@ -8176,7 +8476,7 @@ function livePaint() {
   } else if (!shown.length) {
     body = `<div class="empty">No plays match this filter yet.</div>`;
   } else {
-    body = `<div class="list-stack">` + shown.map(e => {
+    body = `<div class="list-stack">` + shown.map((e, i) => {
       const hot = e.players.some(p => String(p.owner) === mine);
       const rows = e.players.map(p => {
         const pl = state.players[p.pid] || {};
@@ -8216,7 +8516,7 @@ function livePaint() {
         ? `${escHtml(e.team)} ${e.score.t}-${e.score.o} ${escHtml(e.opp)}`
         : `${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''}`;
       return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''} ${
-          e.batch === L.batch ? 'new' : 'old'}" data-id="${escHtml(e.id)}">
+          liveIsFresh(e, i) ? 'new' : 'old'}" data-id="${escHtml(e.id)}">
         <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span>${
           dd ? `<i>${escHtml(dd)}</i>` : ''}${
           spot ? `<i class="live-spot${redZone ? ' rz' : ''}">${escHtml(spot)}</i>` : ''}</div>
