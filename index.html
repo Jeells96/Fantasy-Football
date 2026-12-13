@@ -1586,6 +1586,10 @@ body.live-focus .header { padding-bottom:0; }
 .tk-td i { font-style:normal; font-size:9px; font-weight:800; letter-spacing:.08em;
   background:var(--accent); color:#10131c; border-radius:4px; padding:1px 5px; }
 .tk-td b { color:var(--accent); }
+/* A band crossing isn't a play — it's the week's running total moving a defense from one
+   scoring band to the next, so it reads differently from the plays around it. */
+.live-row.band .live-text { font-style:italic; }
+.live-row.band .live-when b { color:var(--accent2); }
 .tk-i.live b { color:var(--accent); }
 .tk-i.done b { color:var(--green); }
 .tk-i.pre b { color:var(--muted); }
@@ -8073,6 +8077,92 @@ function liveIngestPlays(fetched) {
   }
 }
 
+/* ---------- defense bracket moves ----------
+   Most of a defense's score is weekly rather than per-play: points allowed and yards
+   allowed are banded, and crossing a band is worth as much as a turnover. Nothing in the
+   play feed says it happened — the band simply reads differently the next time the
+   weekly stats are fetched — so the crossing is watched for and written into the log
+   itself, as the event it is.
+
+   Sleeper flags exactly one band per category, e.g. pts_allow_21_27: 1. */
+function dstBand(st, prefix) {
+  let found = null;
+  Object.keys(st || {}).forEach(k => {
+    if (k.indexOf(prefix) === 0 && Number(st[k]) > 0) found = k;
+  });
+  return found;
+}
+
+// pts_allow_14_20 -> "14-20", pts_allow_35p -> "35+", yds_allow_0_100 -> "0-100".
+function dstBandLabel(key, prefix) {
+  if (!key) return 'none';
+  return key.slice(prefix.length).replace(/p$/, '+').replace(/_/g, '-');
+}
+
+function dstBandPoints(key) {
+  const sc = (state.league && state.league.scoring_settings) || {};
+  return key && sc[key] ? Number(sc[key]) : 0;
+}
+
+/* Compare every defense's bands against the last look and log the ones that moved. The
+   first look only records where everyone stands — otherwise opening the tab mid-afternoon
+   would announce a band every defense had been sitting in for hours. */
+function liveTrackDstBands() {
+  const L = state.live;
+  const W = state.weekStats || {};
+  const byId = W.byId || {};
+  /* The bands are only comparable against the same week. The weekly stats can be replaced
+     wholesale — another view loads a different week, or the week rolls over — and without
+     this every defense in the league appeared to move at once, yards included, which only
+     happens because the ground moved rather than the defense. */
+  const stamp = String(W.season || '') + '/' + String(W.week || '');
+  const first = !L.dstBands || L.dstBandsFor !== stamp;
+  if (first) { L.dstBands = {}; L.dstBandsFor = stamp; }
+  let added = 0;
+
+  Object.keys(byId).forEach(pid => {
+    if (!isDefPid(pid)) return;
+    const st = byId[pid] || {};
+    const now = {
+      pa: dstBand(st, 'pts_allow_'), ya: dstBand(st, 'yds_allow_'),
+      paN: Number(st.pts_allow) || 0, yaN: Number(st.yds_allow) || 0
+    };
+    const prev = L.dstBands[pid];
+    L.dstBands[pid] = now;
+    if (first || !prev) return;
+    /* Points and yards allowed only ever climb during a game. A figure that fell is a
+       correction or a switch of source, never something that happened on the field, so
+       it is taken as the new baseline without being announced. */
+    if (now.paN < prev.paN || now.yaN < prev.yaN) return;
+
+    const g = gameFor(pid) || {};
+    const mk = (kind, prefix, fromKey, toKey, figure, unit) => {
+      const delta = Math.round((dstBandPoints(toKey) - dstBandPoints(fromKey)) * 100) / 100;
+      const to = dstBandLabel(toKey, prefix), from = dstBandLabel(fromKey, prefix);
+      const id = 'dstband|' + pid + '|' + kind + '|' + (toKey || 'none');
+      if (L.plays[id]) return;
+      L.plays[id] = {
+        id: id, ts: Date.now(),
+        desc: playerDisplayName(pid) + ' now allowing ' + to + ' ' + unit + ' (' + figure + ') — was ' + from,
+        game: String(g.id || ''), q: g.q || '', team: (state.players[pid] || {}).team || pid,
+        opp: g.home === pid ? (g.away || '') : (g.home || ''),
+        clock: g.clock || '', down: null, dist: null, yl: null, terr: '',
+        score: null, scoring: false, band: true,
+        batch: L.batch || 1,
+        players: [{ pid: pid, pts: delta, line: to + ' ' + unit + ' allowed', stats: null,
+                    owner: ownerOfPlayer(pid) }]
+      };
+      added++;
+    };
+
+    if (prev.pa !== now.pa) mk('pa', 'pts_allow_', prev.pa, now.pa, now.paN + ' pts', 'points');
+    if (prev.ya !== now.ya) mk('ya', 'yds_allow_', prev.ya, now.ya, now.yaN + ' yds', 'yards');
+  });
+
+  if (added) { L.feedIdx = null; L.sig = ''; }
+  return added;
+}
+
 // The matchup score line — totals, which only the matchups endpoint gets right.
 async function liveLoadSleeper() {
   const L = state.live;
@@ -8124,7 +8214,8 @@ async function liveTick() {
   try { await liveLoadSleeper(); L.slErr = null; }
   catch (e) { L.slErr = e.message || String(e); }
   try { const wk = currentNflWeek();
-        await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]); } catch (e) {}
+        await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]);
+        liveTrackDstBands(); } catch (e) {}
   L.lastAt = Date.now();
   L.loading = false;
   if (viewActive('league', 'live')) livePaint();
@@ -8826,8 +8917,9 @@ function livePaint() {
         ? `${escHtml(e.team)} ${e.score.t}-${e.score.o} ${escHtml(e.opp)}`
         : `${escHtml(e.team)}${e.opp ? ' vs ' + escHtml(e.opp) : ''}`;
       return `<div class="live-row ${hot ? 'hot' : ''} ${e.scoring ? 'td' : ''} ${
+          e.band ? 'band' : ''} ${
           liveIsFresh(e, i) ? 'new' : 'old'}" data-id="${escHtml(e.id)}">
-        <div class="live-when"><b>Q${escHtml(e.q)}</b><span>${escHtml(e.clock)}</span>${
+        <div class="live-when"><b>${e.band ? 'DEF' : 'Q' + escHtml(e.q)}</b><span>${escHtml(e.band ? '' : e.clock)}</span>${
           dd ? `<i>${escHtml(dd)}</i>` : ''}${
           spot ? `<i class="live-spot${redZone ? ' rz' : ''}">${escHtml(spot)}</i>` : ''}</div>
         <div class="live-main">
