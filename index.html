@@ -1615,11 +1615,11 @@ body.live-focus .header { padding-bottom:0; }
 .tk-pos { font-style:normal; font-size:9px; margin-right:3px; }
 .live-ticker { transition:opacity .22s ease; }
 .live-ticker.tk-fade { opacity:0; }
-/* The median arrow sits over the live score. The slot is always there, visible or not,
-   so scores don't shift sideways as teams cross the line. */
-.tk-sc { display:inline-flex; flex-direction:column; align-items:center; line-height:1; }
-.tk-md { font-style:normal; font-size:7px; line-height:1; color:var(--green); visibility:hidden; }
-.tk-md.on { visibility:visible; }
+/* The median arrow floats over the live score, out of the layout entirely, so every
+   item stays on one baseline whether a team has it or not. */
+.tk-sc { position:relative; display:inline-block; }
+.tk-md { position:absolute; left:50%; top:-6px; transform:translateX(-50%); font-style:normal;
+  font-size:6px; line-height:1; color:var(--green); pointer-events:none; }
 .pick-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(158px, 1fr)); gap:8px; margin-top:6px; }
 .tb-pcard.pick-static { cursor:default; }
 .tb-pcard.pick-static:hover { border-color:var(--border); }
@@ -8398,9 +8398,14 @@ function liveCycleNext() {
   }, 240);
 }
 
-/* Overall leaders, or the leaders at each position. Cycling alternates between them;
-   choosing the board by hand always starts on the overall list. */
-function liveLeadersByPos() { return !!((state.live.ldVisit || 0) % 2); }
+/* The leaders board is not one board but six: the overall list, then one per position.
+   Cycling shows the next of them on each visit, and since it returns to the fantasy
+   matchups in between, the positions arrive one at a time rather than in a block.
+   Choosing Leaders by hand always shows the overall list. */
+const LIVE_LEAD_FACES = ['', 'QB', 'RB', 'WR', 'TE', 'DEF'];
+function liveLeadersFace() {
+  return LIVE_LEAD_FACES[(state.live.ldVisit || 0) % LIVE_LEAD_FACES.length];
+}
 /* Which rows are shown at full strength rather than dimmed.
    The dim/bright split marks what has just arrived. Watching the real feed, a poll's new
    plays do not always belong at the top: Sleeper can deliver a play about a minute after
@@ -8565,20 +8570,13 @@ function liveRecentTds() {
 function liveTickerItems() {
   const pane = livePaneNow();
   const out = [];
-  if (pane === 'leaders' && liveLeadersByPos()) {
-    const rows = liveLeaderRows();
-    LIVE_LEAD_POS.forEach(pos => {
-      rows.filter(r => r.pos === pos).slice(0, 5).forEach((r, i) => {
-        out.push(`<span class="tk-i">${i === 0
-            ? `<i class="tk-pos pos-badge pos-${pos.toLowerCase()}">${pos}</i>` : ''}<i class="tk-rk">${i + 1}</i>
-          <b>${escHtml(playerDisplayName(r.pid))}</b>
-          <span class="tk-v">${r.pts.toFixed(1)}</span>
-          <span class="tk-s">${escHtml(r.team)}</span></span>`);
-      });
-    });
-  } else if (pane === 'leaders') {
-    liveLeaderRows().slice(0, 40).forEach((r, i) => {
-      out.push(`<span class="tk-i"><i class="tk-rk">${i + 1}</i>
+  if (pane === 'leaders') {
+    const face = liveLeadersFace();
+    const all = liveLeaderRows();
+    const rows = face ? all.filter(r => r.pos === face) : all;
+    rows.slice(0, face ? 12 : 40).forEach((r, i) => {
+      out.push(`<span class="tk-i">${face && i === 0
+          ? `<i class="tk-pos pos-badge pos-${face.toLowerCase()}">${face}</i>` : ''}<i class="tk-rk">${i + 1}</i>
         <b>${escHtml(playerDisplayName(r.pid))}</b>
         <span class="tk-v">${r.pts.toFixed(1)}</span>
         <span class="tk-s">${escHtml(r.team)}</span></span>`);
@@ -8600,8 +8598,8 @@ function liveTickerItems() {
     /* The arrow rides above the live score — that is the number being watched, even
        though what earns the arrow is the projected final. */
     const side = r => `<b>${escHtml(teamName(r.roster_id))}</b>` +
-      `<span class="tk-sc"><i class="tk-md ${over[String(r.roster_id)] ? 'on' : ''}">&#9650;</i>` +
-      `<span class="tk-v">${sc(r)}</span></span>` +
+      `<span class="tk-sc"><span class="tk-v">${sc(r)}</span>${
+        over[String(r.roster_id)] ? '<i class="tk-md">&#9650;</i>' : ''}</span>` +
       `<span class="tk-p">&rarr;${pj(r)}</span>`;
     liveAllPairs().forEach(pr => {
       const a = pr.a, bb = pr.b;
@@ -8679,11 +8677,10 @@ function liveLeadersHtml() {
   const own = L.starters || {};
   /* Either the whole list best-first, or the best few at each position. Same rows and the
      same figures — only the grouping changes. */
-  const byPos = liveLeadersByPos();
-  const shown = byPos
-    ? LIVE_LEAD_POS.reduce((acc, pos) => acc.concat(
-        rows.filter(r => r.pos === pos).slice(0, 6)
-            .map((r, i) => ({ r: r, head: i === 0 ? pos : '', rank: i + 1 }))), [])
+  const face = liveLeadersFace();
+  const shown = face
+    ? rows.filter(r => r.pos === face).slice(0, 20)
+          .map((r, i) => ({ r: r, head: i === 0 ? face : '', rank: i + 1 }))
     : rows.slice(0, 80).map((r, i) => ({ r: r, head: '', rank: i + 1 }));
   if (!shown.length) return `<div class="lv-nfl" data-ks="nfl"><div class="empty">Nobody has scored this week yet.</div></div>`;
   return `<div class="lv-lead" data-ks="leaders">` + shown.map(row => {
@@ -8918,7 +8915,7 @@ function livePaint() {
     const onNfl = pane === 'nfl', onLeaders = pane === 'leaders';
     const cap = sel
       ? `${escHtml(sel.away || '')} @ ${escHtml(sel.home || '')} · ${escHtml(liveGameLabel(sel))} · feed and top scorers filtered · tap the game again to clear`
-      : (onLeaders ? `wk ${sl.week} · every player's points this week, best first · tap a name for their card`
+      : (onLeaders ? `wk ${sl.week} · ${liveLeadersFace() ? liveLeadersFace() + ' leaders' : "every player's points"} this week, best first · tap a name`
          : onNfl ? `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · tap a game to filter the feed`
                : `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row`);
 
