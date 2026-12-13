@@ -1577,10 +1577,15 @@ body.live-focus .header { padding-bottom:0; }
 .live-ticker { overflow:hidden; white-space:nowrap; cursor:pointer;
   border-bottom:1px solid var(--border); padding:7px 0; }
 .tk-strip { display:inline-block; white-space:nowrap; will-change:transform; }
-.tk-i { display:inline-flex; align-items:baseline; gap:5px; padding:0 14px;
-  border-right:1px solid rgba(30,39,64,.8); font-size:12px; }
+/* A wide gap between items, with a dot in the middle of it, so two matchups never read
+   as one. */
+.tk-i { display:inline-flex; align-items:baseline; gap:5px; padding:0 18px; font-size:12px; position:relative; }
+.tk-i + .tk-i::before { content:'•'; position:absolute; left:-4px; color:var(--muted); font-size:14px; }
 .tk-i b { font-weight:700; }
-.tk-i.me b { color:var(--accent); }
+.tk-p { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; margin-left:-2px; }
+.tk-td i { font-style:normal; font-size:9px; font-weight:800; letter-spacing:.08em;
+  background:var(--accent); color:#10131c; border-radius:4px; padding:1px 5px; }
+.tk-td b { color:var(--accent); }
 .tk-i.live b { color:var(--accent); }
 .tk-i.done b { color:var(--green); }
 .tk-i.pre b { color:var(--muted); }
@@ -2236,15 +2241,26 @@ function liveTickStart() {
   const L = state.live;
   if (L.tickTimer) return;
   L.tickOff = L.tickOff || 0;
-  // A steady crawl, paused while the tab is hidden so it isn't burning battery.
+  L.cycAt = Date.now();
+  /* A steady crawl, paused while the tab is hidden so it isn't burning battery. When
+     cycling, the ticker hands over at the end of a pass so a board is never cut off
+     mid-sentence; with the full board on screen there is no pass to wait for, so it
+     changes on a timer instead. */
   L.tickTimer = setInterval(() => {
     if (document.hidden) return;
+    const cycling = L.pane === 'cycle';
     const el = document.getElementById('liveTick');
-    if (!el) return;
+    if (!el) {
+      if (cycling && Date.now() - (L.cycAt || 0) > LIVE_CYCLE_MS) { L.cycAt = Date.now(); liveCycleNext(); }
+      return;
+    }
     const half = el.scrollWidth / 2;
     if (half <= 0) return;
     L.tickOff += 0.7;
-    if (L.tickOff >= half) L.tickOff -= half;
+    if (L.tickOff >= half) {
+      L.tickOff -= half;
+      if (cycling) { L.cycAt = Date.now(); liveCycleNext(); return; }
+    }
     el.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
   }, 32);
 }
@@ -8224,7 +8240,23 @@ function livePointsFor(pid, fallback) {
    that game and turns the first page into the game's top fantasy scorers; picking it
    again clears. game_id ties the two feeds together — the scores query and the plays
    query use the same ids. */
-const LIVE_PANES = ['matchups', 'nfl', 'leaders'];
+const LIVE_PANES = ['matchups', 'nfl', 'leaders', 'cycle'];
+const LIVE_CYCLE = ['matchups', 'nfl', 'leaders'];
+const LIVE_CYCLE_MS = 9000;      // how long each board holds the screen when cycling
+/* Which board is actually on screen. "Cycle" isn't a board of its own — it hands the
+   screen to each of the other three in turn, so everything else asks for this. */
+function livePaneNow() {
+  const L = state.live;
+  if (L.pane !== 'cycle') return LIVE_CYCLE.indexOf(L.pane) === -1 ? 'matchups' : L.pane;
+  return LIVE_CYCLE[(L.cyc || 0) % LIVE_CYCLE.length];
+}
+function liveCycleNext() {
+  const L = state.live;
+  L.cyc = ((L.cyc || 0) + 1) % LIVE_CYCLE.length;
+  L.tickOff = 0;
+  L.sig = '';
+  livePaint();
+}
 /* Which rows are shown at full strength rather than dimmed.
    The dim/bright split marks what has just arrived. Watching the real feed, a poll's new
    plays do not always belong at the top: Sleeper can deliver a play about a minute after
@@ -8237,8 +8269,11 @@ function liveIsFresh(e, i) {
 }
 
 function liveSetPane(p) {
-  state.live.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
-  state.live.sig = '';
+  const L = state.live;
+  L.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
+  L.tickOff = 0;
+  L.sig = '';
+  if (L.pane === 'cycle' || L.focus) liveTickStart(); else liveTickStop();
   livePaint();
 }
 // Swipe walks the three panes in order rather than flipping between two.
@@ -8332,9 +8367,39 @@ function liveLeaderRows() {
 
 /* The focus-mode ticker: one line, scrolling sideways, carrying whichever pane was on
    screen. The items are written out twice so the crawl can loop without a seam. */
-function liveTickerItems() {
+/* Touchdowns scored by rostered players, newest first, grouped by the manager who owns
+   them. A passing touchdown belongs to the passer's manager and the catcher's alike, so
+   both are announced. Bounded to the recent past so the ticker stays a live thing rather
+   than a list of everything that happened today. */
+const LIVE_TD_KEYS = ['rush_td', 'rec_td', 'pass_td', 'def_td', 'def_st_td', 'st_td', 'fum_rec_td'];
+const LIVE_TD_WINDOW_MS = 1800000;      // half an hour
+
+function liveRecentTds() {
   const L = state.live;
-  const pane = L.pane === 'nfl' ? 'nfl' : (L.pane === 'leaders' ? 'leaders' : 'matchups');
+  const cut = Date.now() - LIVE_TD_WINDOW_MS;
+  const byRoster = {};
+  const seen = {};
+  Object.keys(L.plays).forEach(k => {
+    const e = L.plays[k];
+    if (!e || e.ts < cut) return;
+    (e.players || []).forEach(pp => {
+      if (!pp.owner || !pp.stats) return;
+      let n = 0;
+      LIVE_TD_KEYS.forEach(key => { n += Number(pp.stats[key]) || 0; });
+      if (!n) return;
+      const key = pp.owner + '|' + pp.pid + '|' + e.id;
+      if (seen[key]) return;
+      seen[key] = 1;
+      (byRoster[String(pp.owner)] = byRoster[String(pp.owner)] || [])
+        .push({ pid: pp.pid, ts: e.ts, pts: pp.pts });
+    });
+  });
+  Object.keys(byRoster).forEach(r => byRoster[r].sort((a, b) => b.ts - a.ts));
+  return byRoster;
+}
+
+function liveTickerItems() {
+  const pane = livePaneNow();
   const out = [];
   if (pane === 'leaders') {
     liveLeaderRows().slice(0, 40).forEach((r, i) => {
@@ -8353,15 +8418,25 @@ function liveTickerItems() {
         <span class="tk-s">${escHtml(liveGameLabel(g))}</span></span>`);
     });
   } else {
-    const mine = state.live.sl && state.live.sl.me && String(state.live.sl.me.roster_id);
+    const tds = liveRecentTds();
+    const sc = r => (r && r.points != null ? r.points.toFixed(1) : '0.0');
+    const pj = r => projFinalForRoster(r).toFixed(0);
+    const side = r => `<b>${escHtml(teamName(r.roster_id))}</b> <span class="tk-v">${sc(r)}</span>` +
+      `<span class="tk-p">&rarr;${pj(r)}</span>`;
     liveAllPairs().forEach(pr => {
       const a = pr.a, bb = pr.b;
       if (!a) return;
-      const sc = r => (r && r.points != null ? r.points.toFixed(1) : '0.0');
-      out.push(`<span class="tk-i ${mine && (String(a.roster_id) === mine || (bb && String(bb.roster_id) === mine)) ? 'me' : ''}">
-        <b>${escHtml(teamName(a.roster_id))}</b> <span class="tk-v">${sc(a)}</span>
-        <span class="tk-s">vs</span>
-        <b>${bb ? escHtml(teamName(bb.roster_id)) : '—'}</b> <span class="tk-v">${bb ? sc(bb) : ''}</span></span>`);
+      out.push(`<span class="tk-i">${side(a)}<span class="tk-s">vs</span>${
+        bb ? side(bb) : '<b>—</b>'}</span>`);
+      // The scores first, then anything that just happened for either of them.
+      [a, bb].forEach(r => {
+        if (!r) return;
+        (tds[String(r.roster_id)] || []).slice(0, 3).forEach(td => {
+          out.push(`<span class="tk-i tk-td"><i>TD</i>
+            <b>${escHtml(playerDisplayName(td.pid))}</b>
+            <span class="tk-s">${escHtml(teamName(r.roster_id))}</span></span>`);
+        });
+      });
     });
   }
   if (!out.length) out.push('<span class="tk-i tk-s">nothing live yet</span>');
@@ -8614,7 +8689,7 @@ function livePaint() {
         </div>`;
       }).join('')}</div>`;
 
-    const pane = L.pane === 'nfl' ? 'nfl' : (L.pane === 'leaders' ? 'leaders' : 'matchups');
+    const pane = livePaneNow();
     const onNfl = pane === 'nfl', onLeaders = pane === 'leaders';
     const cap = sel
       ? `${escHtml(sel.away || '')} @ ${escHtml(sel.home || '')} · ${escHtml(liveGameLabel(sel))} · feed and top scorers filtered · tap the game again to clear`
@@ -8627,9 +8702,11 @@ function livePaint() {
     } else {
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
-        <button class="lv-tab ${pane === 'matchups' ? 'on' : ''}" onclick="liveSetPane('matchups')">Matchups</button>
-        <button class="lv-tab ${onNfl ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
-        <button class="lv-tab ${onLeaders ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
+        <button class="lv-tab ${L.pane === 'matchups' ? 'on' : ''}" onclick="liveSetPane('matchups')">Matchups</button>
+        <button class="lv-tab ${L.pane === 'nfl' ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
+        <button class="lv-tab ${L.pane === 'leaders' ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
+        <button class="lv-tab ${L.pane === 'cycle' ? 'on' : ''}" title="Show each board in turn"
+                onclick="liveSetPane('cycle')">Cycle</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
       </div>
       <div class="lv-slide">${onLeaders ? liveLeadersHtml() : (onNfl ? liveNflBoardHtml() : page1)}</div>
