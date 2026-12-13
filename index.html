@@ -1583,8 +1583,11 @@ body.live-focus .header { padding-bottom:0; }
 .tk-i + .tk-i::before { content:'•'; position:absolute; left:-4px; color:var(--muted); font-size:14px; }
 .tk-i b { font-weight:700; }
 .tk-p { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; margin-left:-2px; }
-.tk-p.win { text-decoration:underline; text-decoration-color:var(--green); text-underline-offset:2px;
-  text-decoration-thickness:1.5px; }
+/* One line under the favourite's whole side. A transparent border on every side keeps
+   the heights identical, so nothing shifts when the projection changes hands. */
+.tk-side { display:inline-flex; align-items:baseline; gap:5px;
+  border-bottom:1.5px solid transparent; padding-bottom:1px; }
+.tk-side.win { border-bottom-color:var(--green); }
 .tk-td i { font-style:normal; font-size:9px; font-weight:800; letter-spacing:.08em;
   background:var(--accent); color:#10131c; border-radius:4px; padding:1px 5px; }
 .tk-td b { color:var(--accent); }
@@ -8593,10 +8596,14 @@ function liveTickerItems(paneArg) {
     const pj = r => projFinalForRoster(r).toFixed(0);
     /* The arrow rides above the live score — that is the number being watched, even
        though what earns the arrow is the projected final. */
-    const side = (r, favoured) => `<b>${escHtml(teamName(r.roster_id))}</b>` +
+    /* The whole side is wrapped so the favourite's mark is one unbroken line under the
+       name, the live score and the projection together, rather than three underlines
+       with gaps between them. */
+    const side = (r, favoured) => `<span class="tk-side${favoured ? ' win' : ''}">` +
+      `<b>${escHtml(teamName(r.roster_id))}</b>` +
       `<span class="tk-sc"><span class="tk-v">${sc(r)}</span>${
         over[String(r.roster_id)] ? '<i class="tk-md">&#9650;</i>' : ''}</span>` +
-      `<span class="tk-p${favoured ? ' win' : ''}">&rarr;${pj(r)}</span>`;
+      `<span class="tk-p">&rarr;${pj(r)}</span></span>`;
     liveAllPairs().forEach(pr => {
       const a = pr.a, bb = pr.b;
       if (!a) return;
