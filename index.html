@@ -6402,9 +6402,9 @@ function depthChartFor(team) {
   if (rows.TE) out.push({ label: 'TE', men: rows.TE });
   if (rows.K) out.push({ label: 'K', men: rows.K });
 
-  const defSlots = Object.keys(rows).filter(k => DEPTH_OFF.indexOf(k) === -1 && DEPTH_WR_SLOTS.indexOf(k) === -1);
-  const def = defSlots.sort().map(k => ({ label: k, men: rows[k] }));
-  return { off: out, def: def };
+  // Offense only: this league starts no defensive players, so the defensive two-deep was
+  // a screenful of names nobody can use.
+  return { off: out };
 }
 
 /* One cell. First name over last name, the way a depth chart is read, with the age and
@@ -6454,7 +6454,6 @@ function depthChartHtml(pid) {
     </summary>
     <div class="dp-body">
       ${head}${section(d.off)}
-      ${d.def.length ? `<div class="dp-head">Defense</div>${head}` + section(d.def) : ''}
       <div class="tb-meta dp-note">Sleeper's depth chart for ${escHtml(team)}. Anyone rostered in this league is tagged with their manager.</div>
     </div>
   </details>`;
@@ -7921,8 +7920,15 @@ function liveIngestPlays(fetched) {
   let added = 0;
   raw.forEach(p => {
     const md = p.metadata || {};
-    const desc = md.fantasy_description;
+    /* Sleeper writes a fantasy_description only for plays that moved an offensive
+       player's score. A sack moves a DEFENSE's score and usually gets none: across a
+       full week, 4 of 50 sack plays had one, so 46 sacks never reached the feed at all
+       — which is why a Seattle sack could happen and nothing appear. So a play without
+       one is still read, and kept at the end if it turned out to score for a defense,
+       using the play-by-play text Sleeper always provides. */
+    const desc = md.fantasy_description || md.description || '';
     if (!desc) return;                      // timeouts, kneels, administrative rows
+    const fantasyPlay = !!md.fantasy_description;
     const id = String(p.play_id);
     const ts = md.play_time ? Date.parse(md.play_time) : (p.time || 0);
 
@@ -7938,7 +7944,7 @@ function liveIngestPlays(fetched) {
        told apart by the keys they do have. Setting rather than only correcting is the
        point: the missing case was the broken one. The bogus distance bucket it came with
        (rec_0_4 on a 31-yard play) is left alone; this league scores no bucket keys. */
-    const ym = String(desc).match(/(-?\d+)\s*Yd\b/i);
+    const ym = String(md.fantasy_description || '').match(/(-?\d+)\s*Yd\b/i);
     const authYd = ym ? Number(ym[1])
                       : (md.yards_gained != null ? Number(md.yards_gained) : null);
     const kind = String(md.play_type || '');
@@ -8010,6 +8016,10 @@ function liveIngestPlays(fetched) {
         players.push({ pid: dstPid, pts: dpts, line: dline, stats: dst, owner: ownerOfPlayer(dstPid) });
       }
     }
+
+    /* A play Sleeper didn't mark as fantasy-relevant earns its place only through the
+       defense. Without that it is a tackle, an incompletion or a punt. */
+    if (!fantasyPlay && !players.some(x => isDefPid(x.pid) && x.pts)) return;
 
     if (!players.length) {
       // No stats attached — recover who was involved from the description itself.
