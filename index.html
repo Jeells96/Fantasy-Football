@@ -1613,8 +1613,6 @@ body.live-focus .header { padding-bottom:0; }
 .lv-ld-head { font-size:9px; font-weight:800; letter-spacing:.07em; text-transform:uppercase;
   color:var(--accent); padding:6px 8px 2px; border-bottom:1px solid var(--border); }
 .tk-pos { font-style:normal; font-size:9px; margin-right:3px; }
-.live-ticker { transition:opacity .22s ease; }
-.live-ticker.tk-fade { opacity:0; }
 /* The median arrow floats over the live score, out of the layout entirely, so every
    item stays on one baseline whether a team has it or not. */
 .tk-sc { position:relative; display:inline-block; }
@@ -2264,22 +2262,18 @@ function liveTickStart() {
      mid-sentence; with the full board on screen there is no pass to wait for, so it
      changes on a timer instead. */
   L.tickTimer = setInterval(() => {
-    if (document.hidden || L.tickHold) return;
-    const cycling = L.pane === 'cycle';
+    if (document.hidden) return;
     const el = document.getElementById('liveTick');
     if (!el) {
-      if (cycling && Date.now() - (L.cycAt || 0) > LIVE_CYCLE_MS) { L.cycAt = Date.now(); liveCycleNext(); }
+      // No ticker on screen: the full board is up, so it changes on a timer instead.
+      if (L.pane === 'cycle' && Date.now() - (L.cycAt || 0) > LIVE_CYCLE_MS) {
+        L.cycAt = Date.now(); liveCycleNext();
+      }
       return;
     }
-    const half = el.scrollWidth / 2;
-    if (half <= 0) return;
     L.tickOff += 1.4;
-    if (L.tickOff >= half) {
-      L.tickOff -= half;
-      if (cycling) { L.cycAt = Date.now(); liveCycleNext(); return; }
-      // The seam: the strip has just looped, so new text lands unseen.
-      if (L.tickDirty) { liveTickerFill(); return; }
-    }
+    liveTickerTopUp();     // queue the next board before this one runs out
+    liveTickerTrim();      // and let go of what has gone past
     el.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
   }, 32);
 }
@@ -8382,20 +8376,9 @@ function liveCycleNext() {
     L.sig = '';
     livePaint();
   };
-  /* Handing over was a hard cut: one board's text replaced by another's in a single
-     frame. It now fades down, swaps while nothing is visible, and fades back up, with
-     the crawl held still for those few hundred milliseconds so the change reads as one
-     movement rather than a jolt. */
-  const node = _tickNode;
-  if (!node) { go(); return; }
-  L.tickHold = true;
-  node.classList.add('tk-fade');
-  setTimeout(() => {
-    go();
-    const n = _tickNode;
-    if (n) n.classList.remove('tk-fade');
-    L.tickHold = false;
-  }, 240);
+  /* Only the full board hands over this way. With the ticker up, one board runs into the
+     next inside the stream itself — nothing is swapped, so there is nothing to cover. */
+  go();
 }
 
 /* The leaders board is not one board but six: the overall list, then one per position.
@@ -8567,8 +8550,8 @@ function liveRecentTds() {
   return byRoster;
 }
 
-function liveTickerItems() {
-  const pane = livePaneNow();
+function liveTickerItems(paneArg) {
+  const pane = paneArg || livePaneNow();
   const out = [];
   if (pane === 'leaders') {
     const face = liveLeadersFace();
@@ -8644,14 +8627,65 @@ function liveTickerNode() {
   return _tickNode;
 }
 
+/* ---------- the ticker as one continuous stream ----------
+   It used to hold one board's items twice over and loop, which meant a board could only
+   change at the loop point — a swap, however it was dressed up. Instead the strip is a
+   queue: the next board's items are appended behind the current one before its last item
+   has left the screen, and items that have scrolled off the left are dropped, with the
+   offset reduced by exactly their width so nothing on screen moves. One board runs into
+   the next in the same movement, both on screen together while it happens. */
+const TK_LOOKAHEAD = 600;       // px of content to keep queued beyond the right edge
+
+function liveTickerStrip() { return _tickNode && _tickNode.firstElementChild; }
+
+// The board whose items go on the end next, and the cycle's progress through them.
+function liveTickerNextHtml() {
+  const L = state.live;
+  if (L.pane !== 'cycle') return liveTickerItems(livePaneNow());
+  const step = (L.tickSeg || 0) % LIVE_CYCLE.length;
+  L.tickSeg = (L.tickSeg || 0) + 1;
+  const pane = LIVE_CYCLE[step];
+  // Each leaders turn shows the next face: overall, then one position at a time.
+  if (pane === 'leaders') L.ldVisit = (L.ldVisit || 0) + 1;
+  return liveTickerItems(pane);
+}
+
+// Queue more boards until there is enough content past the right edge.
+function liveTickerTopUp() {
+  const strip = liveTickerStrip();
+  if (!strip) return;
+  const view = _tickNode.clientWidth || 360;
+  let guard = 0;
+  while (strip.scrollWidth - (state.live.tickOff || 0) < view + TK_LOOKAHEAD && guard++ < 8) {
+    const box = document.createElement('div');
+    box.innerHTML = liveTickerNextHtml();
+    while (box.firstElementChild) strip.appendChild(box.firstElementChild);
+  }
+}
+
+// Drop whatever has scrolled off the left, taking its width off the offset so the
+// remaining items stay exactly where they are.
+function liveTickerTrim() {
+  const strip = liveTickerStrip();
+  if (!strip) return;
+  let first;
+  while ((first = strip.firstElementChild) && strip.children.length > 2) {
+    const w = first.getBoundingClientRect().width;
+    if (w === 0) break;
+    if (first.offsetLeft + w > (state.live.tickOff || 0)) break;   // still on screen
+    strip.removeChild(first);
+    state.live.tickOff = (state.live.tickOff || 0) - w;
+  }
+}
+
 function liveTickerFill() {
   if (!_tickNode) return;
   const strip = _tickNode.firstElementChild;
-  const items = liveTickerItems();
-  strip.innerHTML = items + items;
+  strip.innerHTML = '';
   state.live.tickOff = 0;
-  state.live.tickDirty = false;
+  state.live.tickSeg = 0;
   strip.style.transform = 'translateX(0px)';
+  liveTickerTopUp();
 }
 
 function liveTickerDrop() { _tickNode = null; }
@@ -9072,8 +9106,11 @@ function livePaint() {
   if (slot) {
     const node = liveTickerNode();
     slot.replaceWith(node);
+    /* A repaint leaves the stream alone: items already queued keep the figures they were
+       built with, and the next board appended picks up the new ones. Only a deliberate
+       change — switching board, or entering focus — starts it over. */
     if (L.tickForce) { L.tickForce = false; liveTickerFill(); }
-    else L.tickDirty = true;        // picked up at the next seam
+    else liveTickerTopUp();
   }
 
   if (anchorId) {
