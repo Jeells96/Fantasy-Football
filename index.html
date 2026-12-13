@@ -1583,6 +1583,8 @@ body.live-focus .header { padding-bottom:0; }
 .tk-i + .tk-i::before { content:'•'; position:absolute; left:-4px; color:var(--muted); font-size:14px; }
 .tk-i b { font-weight:700; }
 .tk-p { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; margin-left:-2px; }
+.tk-p.win { text-decoration:underline; text-decoration-color:var(--green); text-underline-offset:2px;
+  text-decoration-thickness:1.5px; }
 .tk-td i { font-style:normal; font-size:9px; font-weight:800; letter-spacing:.08em;
   background:var(--accent); color:#10131c; border-radius:4px; padding:1px 5px; }
 .tk-td b { color:var(--accent); }
@@ -1971,7 +1973,7 @@ function freshState() {
     draftHistYear:null,
     playerSearch:'',
     live:{ plays:{}, sl:null, starters:null, today:null, todayCut:null, view:'', sig:'', filter:'all', err:null, slErr:null,
-           pane:'matchups', game:'',
+           pane:'cycle', game:'',
            timer:null, lastAt:0, loading:false,
            startersOnly:(function(){ try { return localStorage.getItem('ff.liveStarters') === '1'; } catch(e) { return false; } })() },
     // Trade builder: does tapping a player add it to the deal, or open its card?
@@ -8353,7 +8355,7 @@ function livePointsFor(pid, fallback) {
    that game and turns the first page into the game's top fantasy scorers; picking it
    again clears. game_id ties the two feeds together — the scores query and the plays
    query use the same ids. */
-const LIVE_PANES = ['matchups', 'nfl', 'leaders', 'cycle'];
+const LIVE_PANES = ['cycle', 'matchups', 'nfl', 'leaders'];
 /* Cycling comes back to the fantasy matchups between every other board — that is the
    one everybody wants to glance at, and the others are the detour. */
 const LIVE_CYCLE = ['matchups', 'nfl', 'matchups', 'leaders'];
@@ -8402,7 +8404,7 @@ function liveIsFresh(e, i) {
 
 function liveSetPane(p) {
   const L = state.live;
-  L.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
+  L.pane = LIVE_PANES.indexOf(p) === -1 ? 'cycle' : p;
   if (L.pane !== 'cycle') L.ldVisit = 0;
   L.tickOff = 0;
   L.tickForce = true;
@@ -8550,6 +8552,16 @@ function liveRecentTds() {
   return byRoster;
 }
 
+/* A name as the ticker wants it: the first name cut to an initial, since the line is
+   read in passing and the surname is what identifies him. A defense is its own team, so
+   it goes by the team code it already is. */
+function tickerName(pid) {
+  if (isDefPid(pid)) return String(pid);
+  const full = playerDisplayName(pid);
+  const sp = full.indexOf(' ');
+  return sp === -1 ? full : full[0] + '. ' + full.slice(sp + 1);
+}
+
 function liveTickerItems(paneArg) {
   const pane = paneArg || livePaneNow();
   const out = [];
@@ -8557,12 +8569,13 @@ function liveTickerItems(paneArg) {
     const face = liveLeadersFace();
     const all = liveLeaderRows();
     const rows = face ? all.filter(r => r.pos === face) : all;
-    rows.slice(0, face ? 12 : 40).forEach((r, i) => {
+    rows.slice(0, face ? 5 : 40).forEach((r, i) => {
       out.push(`<span class="tk-i">${face && i === 0
           ? `<i class="tk-pos pos-badge pos-${face.toLowerCase()}">${face}</i>` : ''}<i class="tk-rk">${i + 1}</i>
-        <b>${escHtml(playerDisplayName(r.pid))}</b>
-        <span class="tk-v">${r.pts.toFixed(1)}</span>
-        <span class="tk-s">${escHtml(r.team)}</span></span>`);
+        <b>${escHtml(tickerName(r.pid))}</b>
+        <span class="tk-v">${r.pts.toFixed(1)}</span>${
+        // A defense already goes by its team code, so printing it again says nothing.
+        isDefPid(r.pid) ? '' : `<span class="tk-s">${escHtml(r.team)}</span>`}</span>`);
     });
   } else if (pane === 'nfl') {
     liveGames().forEach(g => {
@@ -8580,15 +8593,17 @@ function liveTickerItems(paneArg) {
     const pj = r => projFinalForRoster(r).toFixed(0);
     /* The arrow rides above the live score — that is the number being watched, even
        though what earns the arrow is the projected final. */
-    const side = r => `<b>${escHtml(teamName(r.roster_id))}</b>` +
+    const side = (r, favoured) => `<b>${escHtml(teamName(r.roster_id))}</b>` +
       `<span class="tk-sc"><span class="tk-v">${sc(r)}</span>${
         over[String(r.roster_id)] ? '<i class="tk-md">&#9650;</i>' : ''}</span>` +
-      `<span class="tk-p">&rarr;${pj(r)}</span>`;
+      `<span class="tk-p${favoured ? ' win' : ''}">&rarr;${pj(r)}</span>`;
     liveAllPairs().forEach(pr => {
       const a = pr.a, bb = pr.b;
       if (!a) return;
-      out.push(`<span class="tk-i">${side(a)}<span class="tk-s">vs</span>${
-        bb ? side(bb) : '<b>—</b>'}</span>`);
+      // Whoever the projections have in front gets their figure underlined.
+      const pa = projFinalForRoster(a), pb = bb ? projFinalForRoster(bb) : -1;
+      out.push(`<span class="tk-i">${side(a, pa > pb)}<span class="tk-s">vs</span>${
+        bb ? side(bb, pb > pa) : '<b>—</b>'}</span>`);
       // The scores first, then anything that just happened for either of them.
       [a, bb].forEach(r => {
         if (!r) return;
@@ -8958,11 +8973,11 @@ function livePaint() {
     } else {
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
+        <button class="lv-tab ${L.pane === 'cycle' ? 'on' : ''}" title="Show each board in turn"
+                onclick="liveSetPane('cycle')">Cycle</button>
         <button class="lv-tab ${L.pane === 'matchups' ? 'on' : ''}" onclick="liveSetPane('matchups')">Matchups</button>
         <button class="lv-tab ${L.pane === 'nfl' ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
         <button class="lv-tab ${L.pane === 'leaders' ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
-        <button class="lv-tab ${L.pane === 'cycle' ? 'on' : ''}" title="Show each board in turn"
-                onclick="liveSetPane('cycle')">Cycle</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
       </div>
       <div class="lv-slide">${onLeaders ? liveLeadersHtml() : (onNfl ? liveNflBoardHtml() : page1)}</div>
