@@ -2233,7 +2233,10 @@ function liveToggleFocus() {
   L.focus = !L.focus;
   document.body.classList.toggle('live-focus', !!L.focus);
   L.sig = '';
-  if (L.focus) liveTickStart(); else liveTickStop();
+  L.tickOff = 0;
+  L.tickForce = true;
+  liveTickerDrop();
+  if (L.focus || L.pane === 'cycle') liveTickStart(); else liveTickStop();
   livePaint();
 }
 
@@ -2260,6 +2263,8 @@ function liveTickStart() {
     if (L.tickOff >= half) {
       L.tickOff -= half;
       if (cycling) { L.cycAt = Date.now(); liveCycleNext(); return; }
+      // The seam: the strip has just looped, so new text lands unseen.
+      if (L.tickDirty) { liveTickerFill(); return; }
     }
     el.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
   }, 32);
@@ -2277,6 +2282,7 @@ function liveFocusOff() {
   state.live.focus = false;
   state.live.sig = '';
   document.body.classList.remove('live-focus');
+  liveTickerDrop();
   liveTickStop();
 }
 
@@ -8254,6 +8260,7 @@ function liveCycleNext() {
   const L = state.live;
   L.cyc = ((L.cyc || 0) + 1) % LIVE_CYCLE.length;
   L.tickOff = 0;
+  L.tickForce = true;
   L.sig = '';
   livePaint();
 }
@@ -8272,6 +8279,7 @@ function liveSetPane(p) {
   const L = state.live;
   L.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
   L.tickOff = 0;
+  L.tickForce = true;
   L.sig = '';
   if (L.pane === 'cycle' || L.focus) liveTickStart(); else liveTickStop();
   livePaint();
@@ -8372,7 +8380,7 @@ function liveLeaderRows() {
    both are announced. Bounded to the recent past so the ticker stays a live thing rather
    than a list of everything that happened today. */
 const LIVE_TD_KEYS = ['rush_td', 'rec_td', 'pass_td', 'def_td', 'def_st_td', 'st_td', 'fum_rec_td'];
-const LIVE_TD_WINDOW_MS = 1800000;      // half an hour
+const LIVE_TD_WINDOW_MS = 120000;       // two minutes — a call, not a history
 
 function liveRecentTds() {
   const L = state.live;
@@ -8443,11 +8451,43 @@ function liveTickerItems() {
   return out.join('');
 }
 
-function liveTickerHtml() {
+/* The ticker is the one part of this view that must not be rebuilt under a repaint: a
+   poll lands every few seconds, and replacing the strip mid-crawl is a visible stutter
+   however carefully the offset is restored. So the element is created once and kept —
+   livePaint drops a placeholder and the same node is put back into it — and its contents
+   are only refreshed at the seam, the instant the loop restarts, where the old and new
+   text sit at exactly the same place and the swap cannot be seen. */
+let _tickNode = null;
+
+function liveTickerNode() {
+  if (!_tickNode) {
+    _tickNode = document.createElement('div');
+    _tickNode.className = 'live-ticker';
+    _tickNode.title = 'Tap to bring the board back';
+    _tickNode.addEventListener('click', liveToggleFocus);
+    const strip = document.createElement('div');
+    strip.className = 'tk-strip';
+    strip.id = 'liveTick';
+    _tickNode.appendChild(strip);
+    liveTickerFill();
+  }
+  return _tickNode;
+}
+
+function liveTickerFill() {
+  if (!_tickNode) return;
+  const strip = _tickNode.firstElementChild;
   const items = liveTickerItems();
-  return `<div class="live-ticker" onclick="liveToggleFocus()" title="Tap to bring the board back">
-    <div class="tk-strip" id="liveTick">${items}${items}</div>
-  </div>`;
+  strip.innerHTML = items + items;
+  state.live.tickOff = 0;
+  state.live.tickDirty = false;
+  strip.style.transform = 'translateX(0px)';
+}
+
+function liveTickerDrop() { _tickNode = null; }
+
+function liveTickerHtml() {
+  return `<div id="tickSlot"></div>`;
 }
 
 function liveLeadersHtml() {
@@ -8844,10 +8884,14 @@ function livePaint() {
     if (v) n.scrollTop = v;
   });
 
-  // The ticker is rebuilt with the rest of the board, so put the crawl back where it was
-  // rather than letting every poll snap it to the start.
-  const tk = document.getElementById('liveTick');
-  if (tk && L.tickOff) tk.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
+  // Put the live ticker node back where the placeholder is, mid-crawl and untouched.
+  const slot = el.querySelector('#tickSlot');
+  if (slot) {
+    const node = liveTickerNode();
+    slot.replaceWith(node);
+    if (L.tickForce) { L.tickForce = false; liveTickerFill(); }
+    else L.tickDirty = true;        // picked up at the next seam
+  }
 
   if (anchorId) {
     const anchorSel = '.live-row[data-id="' + anchorId.replace(/["\\]/g, '\\$&') + '"]';
