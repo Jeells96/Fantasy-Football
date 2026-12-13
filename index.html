@@ -1610,6 +1610,9 @@ body.live-focus .header { padding-bottom:0; }
 .lv-ld-sub { grid-column:3; font-size:10px; }
 .lv-ld-own { grid-column:4; justify-self:end; font-size:10px; color:var(--muted); }
 .lv-ld-own.me { color:var(--accent); }
+.lv-ld-head { font-size:9px; font-weight:800; letter-spacing:.07em; text-transform:uppercase;
+  color:var(--accent); padding:6px 8px 2px; border-bottom:1px solid var(--border); }
+.tk-pos { font-style:normal; font-size:9px; margin-right:3px; }
 .pick-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(158px, 1fr)); gap:8px; margin-top:6px; }
 .tb-pcard.pick-static { cursor:default; }
 .tb-pcard.pick-static:hover { border-color:var(--border); }
@@ -2263,7 +2266,7 @@ function liveTickStart() {
     }
     const half = el.scrollWidth / 2;
     if (half <= 0) return;
-    L.tickOff += 0.7;
+    L.tickOff += 1.4;
     if (L.tickOff >= half) {
       L.tickOff -= half;
       if (cycling) { L.cycAt = Date.now(); liveCycleNext(); return; }
@@ -8348,7 +8351,9 @@ function livePointsFor(pid, fallback) {
    again clears. game_id ties the two feeds together — the scores query and the plays
    query use the same ids. */
 const LIVE_PANES = ['matchups', 'nfl', 'leaders', 'cycle'];
-const LIVE_CYCLE = ['matchups', 'nfl', 'leaders'];
+/* Cycling comes back to the fantasy matchups between every other board — that is the
+   one everybody wants to glance at, and the others are the detour. */
+const LIVE_CYCLE = ['matchups', 'nfl', 'matchups', 'leaders'];
 const LIVE_CYCLE_MS = 9000;      // how long each board holds the screen when cycling
 /* Which board is actually on screen. "Cycle" isn't a board of its own — it hands the
    screen to each of the other three in turn, so everything else asks for this. */
@@ -8360,11 +8365,17 @@ function livePaneNow() {
 function liveCycleNext() {
   const L = state.live;
   L.cyc = ((L.cyc || 0) + 1) % LIVE_CYCLE.length;
+  // Each visit to the leaders board shows the other of its two faces.
+  if (LIVE_CYCLE[L.cyc] === 'leaders') L.ldVisit = (L.ldVisit || 0) + 1;
   L.tickOff = 0;
   L.tickForce = true;
   L.sig = '';
   livePaint();
 }
+
+/* Overall leaders, or the leaders at each position. Cycling alternates between them;
+   choosing the board by hand always starts on the overall list. */
+function liveLeadersByPos() { return !!((state.live.ldVisit || 0) % 2); }
 /* Which rows are shown at full strength rather than dimmed.
    The dim/bright split marks what has just arrived. Watching the real feed, a poll's new
    plays do not always belong at the top: Sleeper can deliver a play about a minute after
@@ -8379,6 +8390,7 @@ function liveIsFresh(e, i) {
 function liveSetPane(p) {
   const L = state.live;
   L.pane = LIVE_PANES.indexOf(p) === -1 ? 'matchups' : p;
+  if (L.pane !== 'cycle') L.ldVisit = 0;
   L.tickOff = 0;
   L.tickForce = true;
   L.sig = '';
@@ -8447,6 +8459,7 @@ function liveGameLabel(g) {
    Everyone who has scored this week, best first, defenses included — they are rostered
    assets like anyone else. Points come from the same place the rest of the tab uses, so
    a leader's figure matches their row in the feed and their line on a matchup card. */
+const LIVE_LEAD_POS = ['QB', 'RB', 'WR', 'TE', 'DEF'];
 function liveLeaderRows() {
   const byId = ((state.weekStats || {}).byId) || {};
   const feed = liveFeedIndex();
@@ -8510,7 +8523,18 @@ function liveRecentTds() {
 function liveTickerItems() {
   const pane = livePaneNow();
   const out = [];
-  if (pane === 'leaders') {
+  if (pane === 'leaders' && liveLeadersByPos()) {
+    const rows = liveLeaderRows();
+    LIVE_LEAD_POS.forEach(pos => {
+      rows.filter(r => r.pos === pos).slice(0, 5).forEach((r, i) => {
+        out.push(`<span class="tk-i">${i === 0
+            ? `<i class="tk-pos pos-badge pos-${pos.toLowerCase()}">${pos}</i>` : ''}<i class="tk-rk">${i + 1}</i>
+          <b>${escHtml(playerDisplayName(r.pid))}</b>
+          <span class="tk-v">${r.pts.toFixed(1)}</span>
+          <span class="tk-s">${escHtml(r.team)}</span></span>`);
+      });
+    });
+  } else if (pane === 'leaders') {
     liveLeaderRows().slice(0, 40).forEach((r, i) => {
       out.push(`<span class="tk-i"><i class="tk-rk">${i + 1}</i>
         <b>${escHtml(playerDisplayName(r.pid))}</b>
@@ -8606,15 +8630,26 @@ function liveLeadersHtml() {
   if (!rows.length) return `<div class="lv-nfl" data-ks="nfl"><div class="empty">Nobody has scored this week yet.</div></div>`;
 
   const own = L.starters || {};
-  return `<div class="lv-lead" data-ks="leaders">` + rows.slice(0, 80).map((r, i) => {
+  /* Either the whole list best-first, or the best few at each position. Same rows and the
+     same figures — only the grouping changes. */
+  const byPos = liveLeadersByPos();
+  const shown = byPos
+    ? LIVE_LEAD_POS.reduce((acc, pos) => acc.concat(
+        rows.filter(r => r.pos === pos).slice(0, 6)
+            .map((r, i) => ({ r: r, head: i === 0 ? pos : '', rank: i + 1 }))), [])
+    : rows.slice(0, 80).map((r, i) => ({ r: r, head: '', rank: i + 1 }));
+  if (!shown.length) return `<div class="lv-nfl" data-ks="nfl"><div class="empty">Nobody has scored this week yet.</div></div>`;
+  return `<div class="lv-lead" data-ks="leaders">` + shown.map(row => {
+    const r = row.r;
     const g = gameFor(r.pid);
     const done = g && g.status === 'complete';
     const pre = !g || g.status === 'pre_game';
     const line = r.pos === 'DEF'
       ? defStatLine((((state.weekStats || {}).byId) || {})[r.pid] || {})
       : statLineFor(r.pid);
-    return `<div class="lv-ld ${String(r.owner) === mine ? 'me' : ''}" onclick="openPlayerCard('${r.pid}')">
-      <span class="lv-ld-rk">${i + 1}</span>
+    return (row.head ? `<div class="lv-ld-head">${escHtml(row.head)}</div>` : '') +
+      `<div class="lv-ld ${String(r.owner) === mine ? 'me' : ''}" onclick="openPlayerCard('${r.pid}')">
+      <span class="lv-ld-rk">${row.rank}</span>
       <span class="lv-ld-pos pos-badge pos-${r.pos.toLowerCase()}">${r.pos}</span>
       <span class="lv-ld-name">${escHtml(playerDisplayName(r.pid))}${playerInjuryTag(r.pid)}</span>
       <b class="lv-ld-pts ${done ? 'done' : (pre ? 'pre' : 'live')}">${r.pts.toFixed(2)}</b>
