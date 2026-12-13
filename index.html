@@ -8140,13 +8140,15 @@ function liveTrackDstBands() {
 
     const g = gameFor(pid) || {};
     const mk = (kind, prefix, fromKey, toKey, figure, unit) => {
+      // The points moved are the difference between the bands; the band they left is of
+      // no interest once they are out of it, so only the one they are in now is named.
       const delta = Math.round((dstBandPoints(toKey) - dstBandPoints(fromKey)) * 100) / 100;
-      const to = dstBandLabel(toKey, prefix), from = dstBandLabel(fromKey, prefix);
+      const to = dstBandLabel(toKey, prefix);
       const id = 'dstband|' + pid + '|' + kind + '|' + (toKey || 'none');
       if (L.plays[id]) return;
       L.plays[id] = {
         id: id, ts: Date.now(),
-        desc: playerDisplayName(pid) + ' now allowing ' + to + ' ' + unit + ' (' + figure + ') — was ' + from,
+        desc: playerDisplayName(pid) + ' now allowing ' + to + ' ' + unit + ' (' + figure + ')',
         game: String(g.id || ''), q: g.q || '', team: (state.players[pid] || {}).team || pid,
         opp: g.home === pid ? (g.away || '') : (g.home || ''),
         clock: g.clock || '', down: null, dist: null, yl: null, terr: '',
