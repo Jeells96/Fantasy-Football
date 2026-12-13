@@ -1545,24 +1545,48 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 /* Player card: team depth chart */
 .dp-wrap { margin:10px 0; }
 .dp-body { padding:4px 8px 10px; }
-.dp-row { display:grid; grid-template-columns:38px repeat(3, 1fr); gap:5px; align-items:stretch;
+.dp-row { display:grid; grid-template-columns:34px 1fr; gap:5px; align-items:stretch;
   padding:4px 0; border-bottom:1px solid rgba(30,39,64,.55); }
-.dp-row.dp-more { border-bottom:1px solid rgba(30,39,64,.55); padding-top:0; }
+.dp-men { display:flex; gap:5px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.dp-men::-webkit-scrollbar { display:none; }
 .dp-colhead { border-bottom:1px solid var(--border); padding-bottom:5px; }
-.dp-colhead span { font-size:9px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.dp-colhead .dp-men > span { flex:0 0 31.5%; font-size:9px; font-weight:800; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--muted); }
 .dp-slot { font-size:10px; font-weight:800; letter-spacing:.03em; color:var(--accent); align-self:center; }
-.dp-man { display:flex; flex-direction:column; gap:1px; padding:4px 6px; border-radius:6px;
-  background:var(--surface); border:1px solid var(--border); cursor:pointer; min-width:0; }
+.dp-man { flex:0 0 31.5%; display:flex; flex-direction:column; gap:1px; padding:4px 6px;
+  border-radius:6px; background:var(--surface); border:1px solid var(--border); cursor:pointer; }
+.dp-rk { font-style:normal; font-weight:800; color:var(--accent); margin-right:3px; }
 .dp-man.self { border-color:var(--accent); background:rgba(232,200,74,.1); }
 .dp-man.dp-empty { background:none; border-color:transparent; cursor:default; }
-.dp-first { font-size:9.5px; color:var(--muted); line-height:1.15; overflow-wrap:anywhere; }
-.dp-last { font-size:11.5px; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
-.dp-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px; font-size:9px; color:var(--muted); }
+/* Every chip is exactly three lines, so a long surname can't make one row taller than
+   the next — the thing that made the chart hard to scan. */
+.dp-first, .dp-last, .dp-meta { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dp-first { font-size:9.5px; color:var(--muted); line-height:1.2; }
+.dp-last { font-size:11.5px; font-weight:700; line-height:1.2; }
+.dp-meta { display:block; font-size:9px; color:var(--muted); line-height:1.2; }
+.dp-meta .dp-inj, .dp-meta .dp-own { margin-left:4px; }
 .dp-inj { font-weight:800; color:var(--danger); }
 .dp-own { color:var(--accent2); }
 .dp-head { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
   color:var(--muted); margin:12px 0 2px; }
 .dp-note { margin-top:8px; }
+/* Live focus mode: nothing but the feed, with a one-line ticker above it. */
+body.live-focus .subnav:not(.live-filters) { display:none; }
+body.live-focus .header { padding-bottom:0; }
+.live-board-focus { padding:0; }
+.live-ticker { overflow:hidden; white-space:nowrap; cursor:pointer;
+  border-bottom:1px solid var(--border); padding:7px 0; }
+.tk-strip { display:inline-block; white-space:nowrap; will-change:transform; }
+.tk-i { display:inline-flex; align-items:baseline; gap:5px; padding:0 14px;
+  border-right:1px solid rgba(30,39,64,.8); font-size:12px; }
+.tk-i b { font-weight:700; }
+.tk-i.me b { color:var(--accent); }
+.tk-i.live b { color:var(--accent); }
+.tk-i.done b { color:var(--green); }
+.tk-i.pre b { color:var(--muted); }
+.tk-rk { font-style:normal; font-size:9px; color:var(--muted); }
+.tk-v { font-variant-numeric:tabular-nums; font-weight:700; }
+.tk-s { font-size:10px; color:var(--muted); }
 /* Live: daily leaders */
 .lv-lead { max-height:330px; overflow-y:auto; }
 .lv-ld { display:grid; grid-template-columns:auto auto 1fr auto; gap:3px 7px; align-items:center;
@@ -2186,8 +2210,63 @@ function coachActive(mode) {
   return (state.activeTab === 'trades' || state.activeTab === 'teams') && state.coachMode === mode;
 }
 
+/* The bottom bar. Pressing the tab you are already on normally does nothing; on Live it
+   drops the whole page into focus mode, where the view is nothing but the play feed. */
+function navTap(id) {
+  if (id === 'league' && state.activeTab === 'league' && state.navSub.league === 'live') {
+    liveToggleFocus();
+    return;
+  }
+  showTab(id);
+}
+
+/* Focus mode: the sub-tab row, the filter chips and the full scoreboard all go, and the
+   board becomes a single line that scrolls itself — whichever of the three panes was on
+   screen when it was pressed. Everything that is left is the feed. */
+function liveToggleFocus() {
+  const L = state.live;
+  L.focus = !L.focus;
+  document.body.classList.toggle('live-focus', !!L.focus);
+  L.sig = '';
+  if (L.focus) liveTickStart(); else liveTickStop();
+  livePaint();
+}
+
+function liveTickStart() {
+  const L = state.live;
+  if (L.tickTimer) return;
+  L.tickOff = L.tickOff || 0;
+  // A steady crawl, paused while the tab is hidden so it isn't burning battery.
+  L.tickTimer = setInterval(() => {
+    if (document.hidden) return;
+    const el = document.getElementById('liveTick');
+    if (!el) return;
+    const half = el.scrollWidth / 2;
+    if (half <= 0) return;
+    L.tickOff += 0.7;
+    if (L.tickOff >= half) L.tickOff -= half;
+    el.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
+  }, 32);
+}
+
+function liveTickStop() {
+  const L = state.live;
+  if (L.tickTimer) { clearInterval(L.tickTimer); L.tickTimer = null; }
+}
+
+// Leaving the Live view drops focus mode, so it can't strand another tab without its
+// sub-tabs.
+function liveFocusOff() {
+  if (!state.live || !state.live.focus) { document.body.classList.remove('live-focus'); return; }
+  state.live.focus = false;
+  state.live.sig = '';
+  document.body.classList.remove('live-focus');
+  liveTickStop();
+}
+
 function showTab(tab, sub) {
   const entry = navEntry(tab);
+  if (tab !== 'league' || (sub && sub !== 'live')) liveFocusOff();
   // Settings holds the league-ID switcher and the commissioner controls, so it's the
   // commissioner's page. Everyone else lands on the league.
   if (tab === 'settings' && !isAdmin()) { tab = 'league'; sub = null; }
@@ -2230,7 +2309,7 @@ function renderNav() {
   const bar = document.getElementById('bottomNav');
   if (bar) {
     bar.innerHTML = NAV.map(n => `
-      <button class="nav-btn ${n.id === tab ? 'active' : ''}" onclick="showTab('${n.id}')"
+      <button class="nav-btn ${n.id === tab ? 'active' : ''}" onclick="navTap('${n.id}')"
               aria-current="${n.id === tab ? 'page' : 'false'}">
         <svg viewBox="0 0 24 24" aria-hidden="true">${n.icon}</svg>
         <span>${n.label}</span><span class="nav-dot"></span>
@@ -6309,7 +6388,7 @@ function depthChartFor(team) {
 /* One cell. First name over last name, the way a depth chart is read, with the age and
    any injury under it — so three men fit across a phone without the names running
    together. An empty slot keeps its column so the ranks stay aligned. */
-function depthManHtml(m, selfPid) {
+function depthManHtml(m, selfPid, rank) {
   if (!m) return `<span class="dp-man dp-empty"></span>`;
   const pl = state.players[m.pid] || {};
   const full = playerDisplayName(m.pid);
@@ -6321,7 +6400,7 @@ function depthManHtml(m, selfPid) {
   const own = ownerOfPlayer(m.pid);
   const me = String(m.pid) === String(selfPid);
   return `<span class="dp-man ${me ? 'self' : ''}" onclick="event.stopPropagation();openPlayerCard('${m.pid}')">
-    ${first ? `<span class="dp-first">${escHtml(first)}</span>` : ''}
+    <span class="dp-first">${rank ? `<i class="dp-rk">${rank}</i>` : ''}${escHtml(first)}</span>
     <span class="dp-last">${escHtml(last)}</span>
     <span class="dp-meta">${pl.age ? pl.age : ''}${inj}${
       own ? `<span class="dp-own">${escHtml(teamName(own))}</span>` : ''}</span>
@@ -6334,17 +6413,18 @@ function depthChartHtml(pid) {
   if (!team) return '';
   const d = depthChartFor(team);
   if (!d || !d.off.length) return '';
+  /* One line per slot, always. Three fit across a phone; a fourth-stringer continues on
+     the same line, which scrolls sideways, rather than starting a second row — the
+     wrapping was what made the chart hard to follow. Each man carries his rank, so the
+     order is still plain once a row has been scrolled. */
   const head = `<div class="dp-row dp-colhead">
       <span class="dp-slot"></span>
-      <span>Starter</span><span>2nd</span><span>3rd</span>
+      <span class="dp-men"><span>Starter</span><span>2nd</span><span>3rd</span></span>
     </div>`;
   const section = list => list.map(r => `<div class="dp-row">
       <span class="dp-slot">${escHtml(r.label)}</span>
-      ${[0, 1, 2].map(i => depthManHtml(r.men[i], pid)).join('')}
-    </div>` + (r.men.length > 3
-      ? `<div class="dp-row dp-more"><span class="dp-slot"></span>
-           ${r.men.slice(3, 6).map(m => depthManHtml(m, pid)).join('')}</div>`
-      : '')).join('');
+      <span class="dp-men">${r.men.map((m, i) => depthManHtml(m, pid, i + 1)).join('')}</span>
+    </div>`).join('');
   return `<details class="lr-cat dp-wrap">
     <summary class="lr-cat-sum">
       <span class="lr-cat-title">${escHtml(team)} depth chart</span>
@@ -7661,6 +7741,7 @@ const LIVE_POLL_MS = 10000;     // the user's cadence: every 10s while the tab i
 
 function liveStop() {
   if (state.live && state.live.timer) { clearInterval(state.live.timer); state.live.timer = null; }
+  liveTickStop();
 }
 
 /* Views that show a live week keep themselves current at the same cadence as the Live
@@ -8249,6 +8330,51 @@ function liveLeaderRows() {
   return rows.sort((a, b) => b.pts - a.pts);
 }
 
+/* The focus-mode ticker: one line, scrolling sideways, carrying whichever pane was on
+   screen. The items are written out twice so the crawl can loop without a seam. */
+function liveTickerItems() {
+  const L = state.live;
+  const pane = L.pane === 'nfl' ? 'nfl' : (L.pane === 'leaders' ? 'leaders' : 'matchups');
+  const out = [];
+  if (pane === 'leaders') {
+    liveLeaderRows().slice(0, 40).forEach((r, i) => {
+      out.push(`<span class="tk-i"><i class="tk-rk">${i + 1}</i>
+        <b>${escHtml(playerDisplayName(r.pid))}</b>
+        <span class="tk-v">${r.pts.toFixed(1)}</span>
+        <span class="tk-s">${escHtml(r.team)}</span></span>`);
+    });
+  } else if (pane === 'nfl') {
+    liveGames().forEach(g => {
+      const started = g.status !== 'pre_game';
+      out.push(`<span class="tk-i ${g.status === 'complete' ? 'done' : (started ? 'live' : 'pre')}">
+        <b>${escHtml(g.away || '')}${started ? ' ' + (g.awayScore || 0) : ''}</b>
+        <span class="tk-s">${started ? '–' : '@'}</span>
+        <b>${started ? (g.homeScore || 0) + ' ' : ''}${escHtml(g.home || '')}</b>
+        <span class="tk-s">${escHtml(liveGameLabel(g))}</span></span>`);
+    });
+  } else {
+    const mine = state.live.sl && state.live.sl.me && String(state.live.sl.me.roster_id);
+    liveAllPairs().forEach(pr => {
+      const a = pr.a, bb = pr.b;
+      if (!a) return;
+      const sc = r => (r && r.points != null ? r.points.toFixed(1) : '0.0');
+      out.push(`<span class="tk-i ${mine && (String(a.roster_id) === mine || (bb && String(bb.roster_id) === mine)) ? 'me' : ''}">
+        <b>${escHtml(teamName(a.roster_id))}</b> <span class="tk-v">${sc(a)}</span>
+        <span class="tk-s">vs</span>
+        <b>${bb ? escHtml(teamName(bb.roster_id)) : '—'}</b> <span class="tk-v">${bb ? sc(bb) : ''}</span></span>`);
+    });
+  }
+  if (!out.length) out.push('<span class="tk-i tk-s">nothing live yet</span>');
+  return out.join('');
+}
+
+function liveTickerHtml() {
+  const items = liveTickerItems();
+  return `<div class="live-ticker" onclick="liveToggleFocus()" title="Tap to bring the board back">
+    <div class="tk-strip" id="liveTick">${items}${items}</div>
+  </div>`;
+}
+
 function liveLeadersHtml() {
   const L = state.live;
   const mine = String(myRosterId() || '');
@@ -8496,6 +8622,9 @@ function livePaint() {
          : onNfl ? `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · tap a game to filter the feed`
                : `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row`);
 
+    if (L.focus) {
+      scoreLine = `<div class="live-board live-board-focus" id="liveBoard">${liveTickerHtml()}</div>`;
+    } else {
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
         <button class="lv-tab ${pane === 'matchups' ? 'on' : ''}" onclick="liveSetPane('matchups')">Matchups</button>
@@ -8511,6 +8640,7 @@ function livePaint() {
         ${L.err ? `<span class="live-diag">feed error: ${escHtml(L.err)}</span>` : ''}
       </div>
     </div>`;
+    }
   }
 
   const ago = ts => {
@@ -8582,14 +8712,16 @@ function livePaint() {
   }
 
   // One row of controls, not two — the second row cost a play's worth of screen.
+  // Focus mode drops them altogether: the filter you had still applies, there is just
+  // nothing on screen but the feed.
   const html = scoreLine +
-    `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
+    (L.focus ? '' : `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
        class="seg-btn live-starters ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()"
        title="${L.startersOnly ? 'Showing starters only' : 'Show starters only'}">${L.startersOnly ? '✓ ' : ''}Starters${
        benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button><button
        class="seg-btn live-find ${L.searchOn ? 'active' : ''}" aria-label="Search for a player"
-       title="Show only one player's plays" onclick="liveSearchOpen(${L.searchOn ? 'false' : 'true'})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>` +
-    (L.searchOn ? `<div class="live-search">
+       title="Show only one player's plays" onclick="liveSearchOpen(${L.searchOn ? 'false' : 'true'})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>`) +
+    (L.focus ? '' : L.searchOn ? `<div class="live-search">
        <input id="liveSearch" class="settings-input" type="search" autocomplete="off"
               placeholder="Player name…" value="${escHtml(L.search || '')}"
               oninput="liveSearchSet(this.value)">
@@ -8597,7 +8729,7 @@ function livePaint() {
        ${(L.search || '').trim() ? `<span class="tb-meta">${shown.length} play${shown.length === 1 ? '' : 's'}</span>` : ''}
      </div>` : '') +
     body +
-    `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`;
+    (L.focus ? '' : `<div class="tb-meta" style="margin-top:12px">Plays come from Sleeper's own live feed, refreshed every ${LIVE_POLL_MS / 1000} seconds while this tab is open. Each player's figure is what that single play was worth under this league's scoring; the matchup total above is Sleeper's own.</div>`);
 
   /* Repainting on every poll is what made the list lurch while you were reading it: the
      whole list is rebuilt, and new plays arrive at the top, so everything below shifts
@@ -8605,7 +8737,7 @@ function livePaint() {
      when it has, pin the row you were looking at to the same place on screen. */
   /* scoreLine is already built, and it carries every total and projected final on screen,
      so hashing it catches a projection that moved without the score changing. */
-  const sig = [L.filter, L.startersOnly, L.pane, L.game, L.searchOn, L.search, L.batch,
+  const sig = [L.filter, L.startersOnly, L.pane, L.game, L.searchOn, L.search, L.batch, L.focus,
                shown.length, (shown[0] || {}).id,
                scoreLine.length, scoreLine, L.err].join('|');
   if (sig === L.sig && el.childElementCount) return;
@@ -8634,6 +8766,11 @@ function livePaint() {
     const v = paneScroll[n.getAttribute('data-ks')];
     if (v) n.scrollTop = v;
   });
+
+  // The ticker is rebuilt with the rest of the board, so put the crawl back where it was
+  // rather than letting every poll snap it to the start.
+  const tk = document.getElementById('liveTick');
+  if (tk && L.tickOff) tk.style.transform = 'translateX(' + (-L.tickOff) + 'px)';
 
   if (anchorId) {
     const anchorSel = '.live-row[data-id="' + anchorId.replace(/["\\]/g, '\\$&') + '"]';
