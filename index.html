@@ -1577,10 +1577,14 @@ body.live-focus .header { padding-bottom:0; }
 .live-ticker { overflow:hidden; white-space:nowrap; cursor:pointer;
   border-bottom:1px solid var(--border); padding:7px 0; }
 .tk-strip { display:inline-block; white-space:nowrap; will-change:transform; }
-/* A wide gap between items, with a dot in the middle of it, so two matchups never read
-   as one. */
+/* A wide gap between items, with a mark in the middle of it, so two never read as one.
+   A dot divides everything except the fantasy matchups, which take a red ||. A
+   touchdown call belongs to the score it follows, so nothing divides it from it. */
 .tk-i { display:inline-flex; align-items:baseline; gap:5px; padding:0 18px; font-size:12px; position:relative; }
 .tk-i + .tk-i::before { content:'•'; position:absolute; left:-4px; color:var(--muted); font-size:14px; }
+.tk-i + .tk-i.tk-mu::before { content:'||'; left:-7px; color:var(--danger); font-size:12px;
+  font-weight:800; letter-spacing:-1px; }
+.tk-i + .tk-i.tk-td::before { content:none; }
 .tk-i b { font-weight:700; }
 .tk-p { font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; margin-left:-2px; }
 /* One line under the favourite's whole side. A transparent border on every side keeps
@@ -8609,7 +8613,7 @@ function liveTickerItems(paneArg) {
       if (!a) return;
       // Whoever the projections have in front gets their figure underlined.
       const pa = projFinalForRoster(a), pb = bb ? projFinalForRoster(bb) : -1;
-      out.push(`<span class="tk-i">${side(a, pa > pb)}<span class="tk-s">vs</span>${
+      out.push(`<span class="tk-i tk-mu">${side(a, pa > pb)}<span class="tk-s">vs</span>${
         bb ? side(bb, pb > pa) : '<b>—</b>'}</span>`);
       // The scores first, then anything that just happened for either of them.
       [a, bb].forEach(r => {
