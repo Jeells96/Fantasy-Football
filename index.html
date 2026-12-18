@@ -1570,6 +1570,30 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .dp-head { font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
   color:var(--muted); margin:12px 0 2px; }
 .dp-note { margin-top:8px; }
+/* Matchup ratings (commissioner only) */
+.dvp-wrap { margin:10px 0; }
+.dvp-chip { font-size:11px; color:var(--muted); }
+.dvp-chip b { font-variant-numeric:tabular-nums; }
+.dvp-chip.good, .dvp-chip.good b { color:var(--green); }
+.dvp-chip.ok, .dvp-chip.ok b { color:var(--accent); }
+.dvp-chip.bad, .dvp-chip.bad b { color:var(--danger); }
+.dvp-role { font-size:9px; font-weight:800; letter-spacing:.05em; color:var(--accent2); margin-left:4px; }
+.dvp-tap { cursor:pointer; text-decoration:underline; text-decoration-color:rgba(255,255,255,.15); text-underline-offset:2px; }
+.dvp-body { padding:4px 8px 10px; overflow-x:auto; }
+.dvp-tbl { width:100%; border-collapse:collapse; font-size:11px; }
+.dvp-tbl th { text-align:left; font-size:9px; font-weight:800; letter-spacing:.06em; color:var(--muted);
+  padding:4px 4px; border-bottom:1px solid var(--border); }
+.dvp-tbl td { padding:4px 4px; border-bottom:1px solid rgba(30,39,64,.55); vertical-align:top; }
+.dvp-wk { color:var(--accent); font-weight:700; width:22px; }
+.dvp-off { width:34px; }
+.dvp-v { font-weight:700; font-variant-numeric:tabular-nums; width:34px; }
+.dvp-ppl { line-height:1.5; }
+.dvp-p { display:inline-block; margin-right:8px; white-space:nowrap; }
+.dvp-p i { font-style:normal; font-size:9px; color:var(--muted); }
+.dvp-p.in { font-weight:700; }
+.dvp-p.out { opacity:.45; }
+.dvp-how { margin-top:8px; }
+.gl-future td { opacity:.75; }
 /* Live focus mode: nothing but the feed, with a one-line ticker above it. */
 body.live-focus .subnav:not(.live-filters) { display:none; }
 body.live-focus .header { padding-bottom:0; }
@@ -3259,6 +3283,7 @@ function closeTeamCard() {
   state.playerCardPid = null;
   state.teamCardRid = null;
   state.cards = [];
+  state.pcDvpOpen = false;
   if (state.cardTimer) { clearInterval(state.cardTimer); state.cardTimer = null; }
 }
 
@@ -6179,18 +6204,41 @@ function setGameLogSeason(pid, year) {
   fillGameLog(String(pid));
 }
 
+/* ---------- the NFL schedule ----------
+   One request per season gives every game: week, home, away and status. The game log
+   needs it because a week with no stats is not necessarily a bye — the player may have
+   sat out, or the game may not have been played yet — and the stat lines alone can't
+   tell those apart. Keyed team -> week -> { opp, away, status }. */
+async function loadSchedule(season) {
+  season = String(season);
+  if (!state.sched) state.sched = {};
+  if (state.sched[season]) return state.sched[season];
+  const byTeam = {};
+  try {
+    const games = await fetchJSON(STATS_API + '/schedule/nfl/regular/' + season);
+    (games || []).forEach(g => {
+      const w = Number(g.week);
+      if (!w || !g.home || !g.away) return;
+      (byTeam[g.home] = byTeam[g.home] || {})[w] = { opp: g.away, away: false, status: g.status || '' };
+      (byTeam[g.away] = byTeam[g.away] || {})[w] = { opp: g.home, away: true, status: g.status || '' };
+    });
+  } catch (e) { /* no schedule: the game log falls back to its old reading */ }
+  state.sched[season] = { byTeam: byTeam, loaded: Object.keys(byTeam).length > 0 };
+  return state.sched[season];
+}
+
 async function fillGameLog(pid) {
   pid = String(pid);
   const season = state.playerCardSeason || gameLogSeasons()[0];
   const area = document.getElementById('glArea');
   if (area) area.innerHTML = '<div class="status"><div class="spinner"></div><p>Loading game log…</p></div>';
 
-  const data = await loadPlayerWeeks(pid, season);
+  const [data, sched] = await Promise.all([loadPlayerWeeks(pid, season), loadSchedule(season)]);
 
   // The card may have been closed or swapped to another player while this was in flight.
   if (state.playerCardPid !== pid) return;
   const el = document.getElementById('glArea');
-  if (el) { el.innerHTML = gameLogHtml(pid, season, data); glPinColumns(el); }
+  if (el) { el.innerHTML = gameLogHtml(pid, season, data, sched); glPinColumns(el); }
 }
 
 /* The sticky columns' left offsets have to be their real rendered widths, which depend on
@@ -6208,7 +6256,18 @@ function glPinColumns(root) {
   wrap.style.setProperty('--gl-l3', (w1 + w2) + 'px');
 }
 
-function gameLogHtml(pid, season, data) {
+// The team a player was on in a given week: the nearest week he played, earlier first.
+function glTeamForWeek(data, wk, fallback) {
+  for (let d = 0; d <= 18; d++) {
+    for (const w of [wk - d, wk + d]) {
+      const row = data && data[String(w)];
+      if (row && row.team) return row.team;
+    }
+  }
+  return fallback || '';
+}
+
+function gameLogHtml(pid, season, data, sched) {
   const p = state.players[String(pid)] || {};
   const pos = p.position || '';
   const isDef = pos === 'DEF';
@@ -6236,9 +6295,23 @@ function gameLogHtml(pid, season, data) {
     const didPlay = w && st.gp;
 
     if (!didPlay) {
-      rows += `<tr class="gl-off"><td class="pick-num gl-stick gl-s1">${wk}</td>` +
-        `<td class="gl-stick gl-s2">—</td><td class="gl-stick gl-s3">—</td>` +
-        `<td colspan="${(isDef ? 0 : 2) + cols.length}">${w ? 'Did not play' : 'Bye'}</td></tr>`;
+      /* No stats is three different things: a bye, a game he sat out, or a game not
+         played yet. Only the schedule can tell them apart — reading every empty week as
+         a bye gave Purdy four byes when he had one. The team is whichever he was on in
+         the nearest week he played, so a mid-season trade reads correctly. */
+      const team = glTeamForWeek(data, wk, p.team);
+      const g = sched && sched.loaded && team ? ((sched.byTeam[team] || {})[wk] || null) : undefined;
+      let opp = '—', label;
+      if (g === undefined) label = w ? 'Did not play' : 'Bye';            // no schedule to ask
+      else if (!g) label = 'Bye';
+      else {
+        opp = (g.away ? '@' : '') + g.opp;
+        label = g.status === 'complete' ? 'Did not play'
+              : (g.status === 'in_game' ? 'In progress' : 'Upcoming');
+      }
+      rows += `<tr class="gl-off${label === 'Upcoming' ? ' gl-future' : ''}"><td class="pick-num gl-stick gl-s1">${wk}</td>` +
+        `<td class="gl-opp gl-stick gl-s2">${escHtml(opp)}</td><td class="gl-stick gl-s3">—</td>` +
+        `<td colspan="${(isDef ? 0 : 2) + cols.length}">${label}</td></tr>`;
       return;
     }
 
@@ -6327,6 +6400,7 @@ async function openPlayerCard(pid) {
   if (holder) {
     holder.innerHTML = playerCardHtml(pid);
     fillGameLog(pid);   // loads in the background so the card shows immediately
+    dvpPaintCard(pid);
   }
 }
 
@@ -6387,6 +6461,275 @@ function pcNewsHtml(pid) {
       ${n.description ? `<div class="tx-line">${escHtml(n.description)}</div>` : ''}
       ${n.analysis && n.analysis !== n.description ? `<div class="trade-why">${escHtml(n.analysis)}</div>` : ''}
     </div>`).join('') + `</div>`;
+}
+
+/* ---------- matchup ratings: what this week's opponent gives up (commissioner only) ----------
+   For each completed week, every QB/RB/WR/TE/DEF line in the league with the team, the
+   opponent and the offensive snaps. A defense's rating at a position is what it allowed
+   per game to the players who were actually starting against it.
+
+   "Starting" is decided by snaps within that game, not by points: the back with the most
+   snaps is the RB1, whatever he scored. Averaging every back who touched the ball let a
+   backup's 1-point day drag the figure down — against the Chargers that made the RB
+   number 8.5 when the starters were averaging 18.7, the most in the league. Receivers are
+   averaged over the three with the most snaps, since three start; a defense is rated
+   against an offense by what the defenses facing it have scored.
+
+   Completed weeks never change, so each is kept on the device once fetched. */
+const DVP_V = 1;
+const DVP_SLOTS = {
+  QB1: { pos: 'QB', n: 1, from: 0, label: 'QB1s' },
+  RB1: { pos: 'RB', n: 1, from: 0, label: 'RB1s' },
+  RB2: { pos: 'RB', n: 1, from: 1, label: 'RB2s' },
+  WR:  { pos: 'WR', n: 3, from: 0, label: 'starting WRs' },
+  TE1: { pos: 'TE', n: 1, from: 0, label: 'TE1s' },
+  DST: { pos: 'DEF', n: 1, from: 0, label: 'defenses' }
+};
+
+function dvpScoringPrint() {
+  const sc = (state.league && state.league.scoring_settings) || {};
+  const str = Object.keys(sc).filter(k => sc[k]).sort().map(k => k + ':' + sc[k]).join(',');
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+// One week's lines, compacted to [pid, team, opp, pos, pts, snaps] and scored this
+// league's way. Cached on the device for any week that is over.
+async function dvpWeek(season, week, done) {
+  const key = 'ff.dvp.' + DVP_V + '.' + dvpScoringPrint() + '.' + season + '.' + week;
+  if (done) {
+    try { const c = localStorage.getItem(key); if (c) return JSON.parse(c); } catch (e) {}
+  }
+  const url = STATS_API + '/stats/nfl/' + season + '/' + week +
+    '?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&position[]=DEF';
+  let raw = [];
+  try { raw = await fetchJSON(url) || []; } catch (e) { return []; }
+  const rows = [];
+  raw.forEach(r => {
+    const pos = (r.player || {}).position;
+    const st = r.stats || {};
+    if (!r.team || !r.opponent) return;
+    if (pos === 'DEF') {
+      if (!st.gp && st.pts_allow == null) return;
+      rows.push([String(r.player_id), r.team, r.opponent, 'DEF', defPlayPoints(st), 0]);
+    } else if (pos === 'QB' || pos === 'RB' || pos === 'WR' || pos === 'TE') {
+      const snp = Number(st.off_snp) || 0;
+      if (!snp) return;
+      rows.push([String(r.player_id), r.team, r.opponent, pos, livePlayPoints(st), snp]);
+    }
+  });
+  if (done && rows.length) {
+    try { localStorage.setItem(key, JSON.stringify(rows)); } catch (e) {}
+  }
+  return rows;
+}
+
+async function dvpEnsure() {
+  if (!isAdmin()) return null;
+  const season = String(statsSeason());
+  const upto = currentNflWeek() - 1;          // whole weeks only
+  const stamp = season + '/' + upto + '/' + dvpScoringPrint();
+  if (state.dvp && state.dvp.stamp === stamp) return state.dvp;
+  if (state.dvpLoading) return state.dvpLoading;
+  state.dvpLoading = (async () => {
+    const weeks = [];
+    for (let w = 1; w <= upto; w++) weeks.push(w);
+    const per = await Promise.all(weeks.map(w => dvpWeek(season, w, true)));
+    const idx = dvpIndex(weeks, per);
+    idx.stamp = stamp; idx.season = season; idx.upto = upto;
+    state.dvp = idx;
+    state.dvpLoading = null;
+    return idx;
+  })();
+  return state.dvpLoading;
+}
+
+/* From the week lines: each game's players by position, most snaps first; each
+   defense's figure per slot; and each player's own games. */
+function dvpIndex(weeks, per) {
+  const games = {};          // team|week|pos -> [{pid, pts, snp, opp}]
+  const dst = {};            // offense -> [{week, pid, pts}]   (defenses that faced it)
+  const mine = {};           // pid -> [{week, team, opp, pts, snp}]
+  weeks.forEach((w, i) => {
+    (per[i] || []).forEach(r => {
+      const pid = r[0], team = r[1], opp = r[2], pos = r[3], pts = r[4], snp = r[5];
+      if (pos === 'DEF') { (dst[opp] = dst[opp] || []).push({ week: w, pid: pid, pts: pts }); return; }
+      const k = team + '|' + w + '|' + pos;
+      (games[k] = games[k] || []).push({ pid: pid, pts: pts, snp: snp, opp: opp, team: team, week: w });
+      (mine[pid] = mine[pid] || []).push({ week: w, team: team, opp: opp, pts: pts, snp: snp });
+    });
+  });
+  Object.keys(games).forEach(k => games[k].sort((a, b) => b.snp - a.snp || b.pts - a.pts));
+
+  // slot -> defense -> [{week, offense, value, players}]
+  const vs = {};
+  Object.keys(DVP_SLOTS).forEach(s => vs[s] = {});
+  Object.keys(games).forEach(k => {
+    const pl = games[k];
+    const pos = k.split('|')[2];
+    const defense = pl[0].opp, week = pl[0].week, offense = pl[0].team;
+    Object.keys(DVP_SLOTS).forEach(slot => {
+      const S = DVP_SLOTS[slot];
+      if (S.pos !== pos) return;
+      const take = pl.slice(S.from, S.from + S.n);
+      if (!take.length) return;
+      const value = take.reduce((t, x) => t + x.pts, 0) / take.length;
+      (vs[slot][defense] = vs[slot][defense] || []).push({ week: week, offense: offense, value: value, players: pl,
+        counted: take.map(x => x.pid) });
+    });
+  });
+  Object.keys(dst).forEach(off => {
+    vs.DST[off] = dst[off].map(x => ({ week: x.week, offense: off, value: x.pts, players: [x], counted: [x.pid] }));
+  });
+
+  // averages and ranks: rank 1 = gives up the most
+  const table = {};
+  Object.keys(vs).forEach(slot => {
+    const rows = Object.keys(vs[slot]).map(t => {
+      const g = vs[slot][t].sort((a, b) => a.week - b.week);
+      return { team: t, avg: g.reduce((x, y) => x + y.value, 0) / g.length, games: g };
+    }).sort((a, b) => b.avg - a.avg);
+    rows.forEach((r, i) => r.rank = i + 1);
+    table[slot] = { rows: rows, by: Object.fromEntries(rows.map(r => [r.team, r])), n: rows.length };
+  });
+  return { games: games, mine: mine, table: table };
+}
+
+/* Which figure applies to a player. A back is rated against what RB1s or RB2s score,
+   by the role his own recent snaps give him; a defense against the offense it faces. */
+function dvpSlotFor(pid) {
+  const pl = state.players[String(pid)] || {};
+  const pos = pl.position;
+  if (pos === 'DEF') return 'DST';
+  if (pos === 'QB') return 'QB1';
+  if (pos === 'WR') return 'WR';
+  if (pos === 'TE') return 'TE1';
+  if (pos !== 'RB') return null;
+  const role = dvpRole(pid);
+  return role && role.rank >= 2 ? 'RB2' : 'RB1';
+}
+
+// His usual rank among his team's players at his position, by snaps, over his last
+// four games — the same yardstick the defenses are measured by.
+function dvpRole(pid) {
+  const D = state.dvp;
+  const pl = state.players[String(pid)] || {};
+  if (!D || !pl.position || pl.position === 'DEF') return null;
+  const g = (D.mine[String(pid)] || []).slice().sort((a, b) => b.week - a.week).slice(0, 4);
+  if (!g.length) {
+    const o = Number(pl.depth_chart_order);
+    return o ? { rank: o, from: 'depth chart' } : null;
+  }
+  const ranks = g.map(x => {
+    const list = D.games[x.team + '|' + x.week + '|' + pl.position] || [];
+    return list.findIndex(y => y.pid === String(pid)) + 1;
+  }).filter(Boolean).sort((a, b) => a - b);
+  return { rank: ranks[Math.floor((ranks.length - 1) / 2)], from: 'snaps', games: ranks.length };
+}
+
+function dvpRoleLabel(pid) {
+  const pl = state.players[String(pid)] || {};
+  const r = dvpRole(pid);
+  if (!r) return '';
+  return pl.position + r.rank;
+}
+
+// This week's opponent: the team he faces, or the offense a defense faces.
+function dvpOpponent(pid) {
+  const pl = state.players[String(pid)] || {};
+  const team = pl.position === 'DEF' ? String(pid) : pl.team;
+  const sched = state.sched && state.sched[String(statsSeason())];
+  if (!team || !sched || !sched.loaded) return null;
+  const g = (sched.byTeam[team] || {})[currentNflWeek()];
+  return g ? { team: g.opp, away: g.away, bye: false } : { bye: true };
+}
+
+function dvpRating(pid) {
+  const D = state.dvp;
+  const slot = dvpSlotFor(pid);
+  const opp = dvpOpponent(pid);
+  if (!D || !slot || !opp) return null;
+  if (opp.bye) return { bye: true, slot: slot };
+  const t = D.table[slot];
+  const row = t && t.by[opp.team];
+  if (!row) return { slot: slot, opp: opp, none: true };
+  return { slot: slot, opp: opp, avg: row.avg, rank: row.rank, of: t.n, games: row.games };
+}
+
+// Green where a lot is given up, red where little is.
+function dvpTone(r) {
+  if (!r || r.rank == null) return '';
+  const third = r.of / 3;
+  return r.rank <= third ? 'good' : (r.rank <= 2 * third ? 'ok' : 'bad');
+}
+
+function dvpOrdinal(n) {
+  const v = n % 100;
+  return n + ((v >= 11 && v <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] || 'th'));
+}
+
+// "vs LAC · 18.7 to RB1s · 1st most"
+function dvpLineHtml(pid, r) {
+  if (!r) return '';
+  if (r.bye) return `<span class="dvp-chip">bye this week</span>`;
+  const at = (r.opp.away ? '@' : 'vs ') + r.opp.team;
+  if (r.none) return `<span class="dvp-chip">${escHtml(at)} · no games yet</span>`;
+  return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · <b>${r.avg.toFixed(1)}</b> to ${
+    DVP_SLOTS[r.slot].label} · ${dvpOrdinal(r.rank)} most</span>`;
+}
+
+// Every game behind the figure: who started against them, who didn't count, and why.
+function dvpBreakdownHtml(pid, r) {
+  if (!r || r.bye || r.none) return '';
+  const S = DVP_SLOTS[r.slot];
+  const isDst = r.slot === 'DST';
+  const rows = r.games.map(g => {
+    const people = isDst
+      ? `<span class="dvp-p in">${escHtml(g.players[0].pid)} D/ST</span>`
+      : g.players.map(x => {
+          const counted = g.counted.indexOf(x.pid) !== -1;
+          return `<span class="dvp-p ${counted ? 'in' : 'out'}">${escHtml(tickerName(x.pid))} <i>${
+            Math.round(x.snp)} snp</i> ${x.pts.toFixed(1)}</span>`;
+        }).join('');
+    return `<tr><td class="dvp-wk">${g.week}</td><td class="dvp-off">${escHtml(g.offense)}</td>
+      <td class="dvp-v">${g.value.toFixed(1)}</td><td class="dvp-ppl">${people}</td></tr>`;
+  }).join('');
+  const how = isDst
+    ? `What the defenses facing ${escHtml(r.opp.team)} scored, game by game.`
+    : `Who started is decided by snaps in each game, not by points.${S.n > 1
+        ? ' The figure is the average of the ' + S.n + ' receivers with the most snaps.'
+        : (S.from ? ' The back with the second-most snaps is the RB2.' : '')} Greyed names played but don't count towards it.`;
+  return `<table class="dvp-tbl"><thead><tr><th>WK</th><th>${isDst ? 'D/ST' : 'OFF'}</th><th>PTS</th>
+      <th>${isDst ? '' : 'PLAYERS (snaps · pts)'}</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="tb-meta dvp-how">${how} Through week ${state.dvp.upto}.</div>`;
+}
+
+// The player-card section: the figure in the summary, the games behind it inside.
+function dvpCardHtml(pid) {
+  if (!isAdmin()) return '';
+  const pl = state.players[String(pid)] || {};
+  if (['QB', 'RB', 'WR', 'TE', 'DEF'].indexOf(pl.position) === -1) return '';
+  if (!state.dvp) return `<details class="lr-cat dvp-wrap"><summary class="lr-cat-sum">
+      <span class="lr-cat-title">Matchup</span><span class="lr-cat-lead">loading…</span></summary></details>`;
+  const r = dvpRating(pid);
+  const role = dvpRoleLabel(pid);
+  return `<details class="lr-cat dvp-wrap"${state.pcDvpOpen ? ' open' : ''} ontoggle="state.pcDvpOpen=this.open">
+    <summary class="lr-cat-sum">
+      <span class="lr-cat-title">Matchup</span>
+      <span class="lr-cat-lead">${dvpLineHtml(pid, r) || 'no rating'}${role ? ` <span class="dvp-role">${escHtml(role)}</span>` : ''}</span>
+    </summary>
+    <div class="dvp-body">${dvpBreakdownHtml(pid, r)}</div>
+  </details>`;
+}
+
+// Fill the card's section once the data is in, if the card is still showing him.
+async function dvpPaintCard(pid) {
+  if (!isAdmin()) return;
+  await Promise.all([dvpEnsure(), loadSchedule(statsSeason())]);
+  if (String(state.playerCardPid) !== String(pid)) return;
+  const el = document.getElementById('pcDvp');
+  if (el) el.innerHTML = dvpCardHtml(pid);
 }
 
 /* ---------- player card: team depth chart ----------
@@ -6520,6 +6863,7 @@ function playerCardHtml(pid) {
       </summary>
       ${breakdown}
     </details>
+    <div id="pcDvp">${dvpCardHtml(pid)}</div>
     ${depthChartHtml(pid)}
     <div class="detail-title">Game Log</div>
     <div id="glArea"><div class="status"><div class="spinner"></div><p>Loading game log…</p></div></div>
@@ -9651,9 +9995,13 @@ function escJs(s) {
 // The "My Team" tab: your roster (with each player's latest news) plus your draft picks.
 // Which team is "yours" is saved locally and defaults to your Sleeper account's team; it
 // also drives the Team Analyzer and the first team in the Trade Builder.
-function myTeamView() { return state.myTeamView === 'scores' ? 'scores' : 'news'; }
+// News, Scores, and — for the commissioner only — Start/Sit.
+function myTeamView() {
+  if (state.myTeamView === 'opp' && isAdmin()) return 'opp';
+  return state.myTeamView === 'scores' ? 'scores' : 'news';
+}
 function setMyTeamView(v) {
-  state.myTeamView = (v === 'scores') ? 'scores' : 'news';
+  state.myTeamView = (v === 'scores') ? 'scores' : ((v === 'opp' && isAdmin()) ? 'opp' : 'news');
   try { localStorage.setItem('ff.mtView', state.myTeamView); } catch (e) {}
   renderNews();
 }
@@ -9679,6 +10027,7 @@ function renderNews() {
       <div class="subnav mt-views">
         <button class="seg-btn ${view === 'news' ? 'active' : ''}" onclick="setMyTeamView('news')">News</button>
         <button class="seg-btn ${view === 'scores' ? 'active' : ''}" onclick="setMyTeamView('scores')">Scores</button>
+        ${isAdmin() ? `<button class="seg-btn ${view === 'opp' ? 'active' : ''}" onclick="setMyTeamView('opp')">Start/Sit</button>` : ''}
       </div>
     </div>
     <div id="myTeamArea">
@@ -9687,7 +10036,81 @@ function renderNews() {
   `;
 
   if (view === 'scores') return loadMyTeamScores(rid);
+  if (view === 'opp') return loadMyTeamOpp(rid);
   loadMyTeam(rid);
+}
+
+/* ---------- My Team: Start/Sit (commissioner only) ----------
+   The whole roster against this week's opponents at once: who each man faces, what that
+   defense has given up to players in his role, where that ranks, and his projection —
+   laid out the way the other two views are, starters first. */
+async function loadMyTeamOpp(rid) {
+  const target0 = document.getElementById('myTeamArea');
+  if (target0) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading matchups…</p></div>`;
+  const wk = currentNflWeek();
+  try {
+    await Promise.all([dvpEnsure(), loadSchedule(statsSeason()), loadProjections(wk), ensureWeekMatchups(wk)]);
+  } catch (e) {}
+  if (!viewActive('teams', 'myteam') || myTeamView() !== 'opp') return;
+  const target = document.getElementById('myTeamArea');
+  if (!target) return;
+  if (!state.dvp) { target.innerHTML = '<div class="empty">Could not load the matchup data.</div>'; return; }
+
+  const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
+  const LU = rosterLineup(rid);
+  const m = (state.matchupsByWeek[wk] || []).find(x => String(x.roster_id) === String(rid));
+  const starters = ((m && m.starters) || []).map(String).filter(x => x && x !== '0');
+  const all = ((roster && roster.players) || []).map(String);
+  const G = LU.split(all.filter(pid => starters.indexOf(pid) === -1));
+
+  // His own average over the games behind the ratings. A defense's own games sit in the
+  // offense-keyed table, so they are gathered from there.
+  const avgOf = pid => {
+    let vals;
+    if (isDefPid(pid)) {
+      vals = [];
+      ((state.dvp.table.DST || {}).rows || []).forEach(r => r.games.forEach(g => {
+        if (g.players[0] && g.players[0].pid === String(pid)) vals.push(g.value);
+      }));
+    } else {
+      vals = (state.dvp.mine[String(pid)] || []).map(x => x.pts);
+    }
+    return vals.length ? vals.reduce((t, x) => t + x, 0) / vals.length : null;
+  };
+
+  const row = (pid, slotArg) => {
+    const pl = state.players[pid] || {};
+    const slot = slotArg != null ? slotArg : (pl.position || '');
+    const r = dvpRating(pid);
+    const avg = avgOf(pid);
+    const role = dvpRoleLabel(pid);
+    const proj = projPoints(pid);
+    return `<div class="ms-row">
+      <span class="ms-slot">${escHtml(slot)}</span>
+      <span class="ms-name">${pLink(pid)}${msAgeHtml(pid)}${playerInjuryTag(pid)}</span>
+      <span class="ms-num"><b class="pre">${proj ? proj.toFixed(1) : '–'}</b><span class="ms-proj">proj</span></span>
+      <span class="ms-sub tb-meta"><span class="dvp-tap" onclick="dvpOpenCard('${pid}')">${dvpLineHtml(pid, r) || 'no rating'}</span>${
+        role ? ' · ' + escHtml(role) : ''}${avg != null ? ' · avg ' + avg.toFixed(1) : ''}</span>
+    </div>`;
+  };
+  const section = (title, pids) => pids.length
+    ? `<div class="ms-sec">${title} <span class="tb-meta">${pids.length}</span></div><div class="ms-list">` +
+      pids.map(pid => row(pid)).join('') + `</div>` : '';
+
+  let html = `<div class="ms-head"><span class="tb-meta">Week ${wk} · what each opponent has given up to players in that role, through week ${state.dvp.upto} · tap a matchup for the games behind it</span></div>`;
+  html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
+    (starters.length ? starters.map(pid => row(pid, LU.slotOf[pid] || '')).join('')
+                     : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
+  html += section('Bench', G.bench);
+  html += section('Injured reserve', G.ir);
+  html += section('Taxi squad', G.taxi);
+  target.innerHTML = html;
+}
+
+// From the Start/Sit view: open his card with the matchup already open.
+function dvpOpenCard(pid) {
+  state.pcDvpOpen = true;
+  openPlayerCard(pid);
 }
 
 /* ---------- My Team: Scores ----------
