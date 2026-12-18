@@ -131,6 +131,7 @@ body.chrome-bare .content { padding-top:calc(12px + env(safe-area-inset-top)); }
   letter-spacing:1px; text-transform:uppercase; padding:9px 13px; cursor:pointer;
 }
 .seg-btn.active { background:var(--accent); color:#000; font-weight:600; }
+a.seg-btn.seg-link { text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
 
 /* ---------- bottom tab bar ---------- */
 .bottom-nav {
@@ -2226,6 +2227,7 @@ async function init() {
     await loadLeagueConfig();
     if (s !== state) return;
     state.identity = readWho();
+    shareWhoWithBasketball();
     renderNav();
     if (!whoAmI()) { askWho(); return; }
 
@@ -2271,7 +2273,9 @@ const NAV = [
       { id:'activity', label:'Activity' },
       { id:'players',  label:'Players'  },
       { id:'matchups', label:'Matchups' },
-      { id:'notes',    label:'Notes'    } ],
+      { id:'notes',    label:'Notes'    },
+      // Not a view here: the basketball league is its own page.
+      { id:'basketball', label:'Basketball', href:'basketball.html' } ],
     icon:'<path d="M4 6h16M4 12h16M4 18h10"/>' }
 ];
 
@@ -2419,7 +2423,9 @@ function renderNav() {
   const sub = document.getElementById('subnav');
   if (sub) {
     sub.innerHTML = (entry && entry.subs.length > 1)
-      ? entry.subs.map(s => `<button class="seg-btn ${state.navSub[tab] === s.id ? 'active' : ''}"
+      ? entry.subs.map(s => s.href
+          ? `<a class="seg-btn seg-link" href="${s.href}">${s.label}</a>`
+          : `<button class="seg-btn ${state.navSub[tab] === s.id ? 'active' : ''}"
           onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('') +
         (slim ? `<button class="subnav-gear" title="League settings" aria-label="League settings"
             onclick="showTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5Zm7.4-2.6a7.6 7.6 0 0 0 0-1.8l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-1.6-.9l-.3-2.4h-4l-.3 2.4a7.5 7.5 0 0 0-1.6.9l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 1.8l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 1.6.9l.3 2.4h4l.3-2.4a7.5 7.5 0 0 0 1.6-.9l2.3 1 2-3.4Z"/></svg></button>` : '')
@@ -2540,10 +2546,24 @@ async function claimIdentity(rid) {
     state.cfg.claims[String(rid)] = { at: new Date().toISOString(), gen: gen };
     await saveLeagueConfig();
   } catch (e) {}
+  shareWhoWithBasketball();
   if (isAdmin()) { try { await loadContracts(); } catch (e) {} }
   document.body.classList.remove('who-asking');
   renderNav();
   showTab(state.activeTab);
+}
+
+/* The basketball page (basketball.html) is a different league with mostly the same people.
+   It recognises them by their Sleeper account, so the football answer is passed on as the
+   account behind the chosen roster. A release here clears it there too. */
+const WHO_USER_KEY = 'ff.whoUser';
+function shareWhoWithBasketball() {
+  const w = whoAmI();
+  const r = w && state.rosters.find(x => String(x.roster_id) === String(w.rid));
+  try {
+    if (r && r.owner_id) localStorage.setItem(WHO_USER_KEY, String(r.owner_id));
+    else localStorage.removeItem(WHO_USER_KEY);
+  } catch (e) {}
 }
 
 // Shown instead of the app until the question is answered.
@@ -10765,7 +10785,7 @@ async function adminRelease(rid) {
   catch (e) { toast('Could not save: ' + e.message, 'err'); return; }
   // Releasing your own team means this device has to answer the question too.
   const w = state.identity;
-  if (w && String(w.rid) === String(rid)) { state.identity = null; toast('Released.', 'ok'); askWho(); return; }
+  if (w && String(w.rid) === String(rid)) { state.identity = null; shareWhoWithBasketball(); toast('Released.', 'ok'); askWho(); return; }
   toast('Released ' + teamName(rid) + '.', 'ok');
   renderSettings();
 }
