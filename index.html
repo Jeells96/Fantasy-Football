@@ -1614,6 +1614,15 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .ss-tag.sit { background:rgba(232,74,106,.16); color:var(--danger); }
 .ss-moves .ss-tag { margin:0 4px 0 0; }
 .ms-slot .ss-tag { display:block; margin:4px 0 0; width:max-content; }
+.ss-cmp { grid-column:2 / span 2; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; margin-top:2px;
+  font-size:12px; color:var(--muted); }
+.ss-cmp b { font-family:'DM Mono',monospace; font-size:13px; color:var(--text); font-variant-numeric:tabular-nums; }
+.ss-k { white-space:nowrap; }
+.ss-vs { color:#49506a; font-size:11px; }
+.ss-gap { margin-left:auto; font-family:'DM Mono',monospace; font-size:12px; padding:1px 7px; border-radius:6px;
+  white-space:nowrap; font-variant-numeric:tabular-nums; background:rgba(255,255,255,.06); color:var(--text); }
+.ss-cmp b.ss-def.good { color:var(--green); }
+.ss-cmp b.ss-def.bad { color:var(--danger); }
 .dvp-pr { white-space:nowrap; }
 /* Live focus mode: nothing but the feed, with a one-line ticker above it. */
 body.live-focus .subnav:not(.live-filters) { display:none; }
@@ -10142,6 +10151,31 @@ function renderNews() {
    The whole roster against this week's opponents at once: who each man faces, what that
    defense has given up to players in his role, where that ranks, and his projection —
    laid out the way the other two views are, starters first. */
+/* His average beside what this week's defense gives up to players in his role, and the
+   gap between them. Both are points per starter per game over the same weeks. The gap is
+   left uncoloured: the defense figure is what an ordinary starter scores against them, so
+   a star shows a big minus and a backup a big plus whatever the matchup. The colour goes
+   on the defense figure instead — green where it gives up more than the average defense
+   does to that role, red where it gives up less — which is what the matchup changes. */
+function ssCompareHtml(pid, r, avg) {
+  if (!r || r.bye) return '';
+  const mine = avg != null ? `<b>${avg.toFixed(1)}</b>` : '<b>–</b>';
+  if (r.none) return `<span class="ss-cmp"><span class="ss-k">Avg</span> ${mine}</span>`;
+  const rows = ((state.dvp && state.dvp.table[r.slot]) || {}).rows || [];
+  const lg = rows.length ? rows.reduce((t, x) => t + x.avg, 0) / rows.length : null;
+  const vsLg = lg != null ? r.avg - lg : 0;
+  const tone = lg == null || Math.abs(vsLg) < 0.5 ? '' : (vsLg > 0 ? 'good' : 'bad');
+  const who = DVP_SLOTS[r.slot].label.replace('starting ', '');
+  let gap = '';
+  if (avg != null) {
+    const d = r.avg - avg;
+    gap = `<span class="ss-gap">${Math.abs(d) < 0.05 ? '0.0' : (d > 0 ? '+' : '−') + Math.abs(d).toFixed(1)}</span>`;
+  }
+  return `<span class="ss-cmp"><span class="ss-k">Avg</span> ${mine}<span class="ss-vs">vs</span><span class="ss-k">${
+    escHtml(r.opp.team)} allows ${escHtml(who)}</span> <b class="ss-def ${tone}" title="${
+    lg != null ? 'The average defense allows ' + lg.toFixed(1) : ''}">${r.avg.toFixed(1)}</b>${gap}</span>`;
+}
+
 async function loadMyTeamOpp(rid) {
   const target0 = document.getElementById('myTeamArea');
   if (target0) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading matchups…</p></div>`;
@@ -10218,7 +10252,7 @@ async function loadMyTeamOpp(rid) {
       <span class="ms-name">${pLink(pid)}${msAgeHtml(pid)}${playerInjuryTag(pid)}</span>
       <span class="ms-num"><b class="pre">${proj ? proj.toFixed(1) : '–'}</b><span class="ms-proj">proj</span></span>
       <span class="ms-sub tb-meta"><span class="dvp-tap" onclick="dvpOpenCard('${pid}')">${dvpHeadHtml(r) || 'no rating'}</span>${
-        role ? ' · ' + escHtml(role) : ''}${avg != null ? ' · avg ' + avg.toFixed(1) : ''}</span>
+        role ? ' · ' + escHtml(role) : ''}</span>${ssCompareHtml(pid, r, avg)}
     </div>`;
   };
   const section = (title, pids) => pids.length
@@ -10239,7 +10273,7 @@ async function loadMyTeamOpp(rid) {
           <div class="ss-moves"><span class="ss-tag sit">sit</span> ${drops.map(nm).join(', ')}</div></div>`);
 
   let html = verdict +
-    `<div class="tb-meta ss-note">Who to start comes from the projection, the best predictor tested. The matchup beside each player is the reason behind it — tap it for the games.</div>`;
+    `<div class="tb-meta ss-note">Who to start comes from the projection, the best predictor tested. Under each player: his average, what this week's defense allows players in his role, and the difference. The defense figure is green when it allows more than the average defense, red when less. Tap the matchup for the games.</div>`;
   html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
     (starters.length ? starters.map(pid => row(pid, LU.slotOf[pid] || '')).join('')
                      : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
