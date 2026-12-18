@@ -1577,6 +1577,8 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .dvp-chip.good, .dvp-chip.good b { color:var(--green); }
 .dvp-chip.ok, .dvp-chip.ok b { color:var(--accent); }
 .dvp-chip.bad, .dvp-chip.bad b { color:var(--danger); }
+.dvp-part { font-size:11px; color:var(--muted); }
+.dvp-part.good b { color:var(--green); } .dvp-part.ok b { color:var(--accent); } .dvp-part.bad b { color:var(--danger); }
 .dvp-role { font-size:9px; font-weight:800; letter-spacing:.05em; color:var(--accent2); margin-left:4px; }
 .dvp-tap { cursor:pointer; text-decoration:underline; text-decoration-color:rgba(255,255,255,.15); text-underline-offset:2px; }
 .dvp-body { padding:4px 8px 10px; overflow-x:auto; }
@@ -6476,7 +6478,7 @@ function pcNewsHtml(pid) {
    against an offense by what the defenses facing it have scored.
 
    Completed weeks never change, so each is kept on the device once fetched. */
-const DVP_V = 1;
+const DVP_V = 2;          // 2: rows carry rushing and receiving yards
 const DVP_SLOTS = {
   QB1: { pos: 'QB', n: 1, from: 0, label: 'QB1s' },
   RB1: { pos: 'RB', n: 1, from: 0, label: 'RB1s' },
@@ -6516,7 +6518,8 @@ async function dvpWeek(season, week, done) {
     } else if (pos === 'QB' || pos === 'RB' || pos === 'WR' || pos === 'TE') {
       const snp = Number(st.off_snp) || 0;
       if (!snp) return;
-      rows.push([String(r.player_id), r.team, r.opponent, pos, livePlayPoints(st), snp]);
+      rows.push([String(r.player_id), r.team, r.opponent, pos, livePlayPoints(st), snp,
+                 Number(st.rush_yd) || 0, Number(st.rec_yd) || 0]);
     }
   });
   if (done && rows.length) {
@@ -6551,10 +6554,15 @@ function dvpIndex(weeks, per) {
   const games = {};          // team|week|pos -> [{pid, pts, snp, opp}]
   const dst = {};            // offense -> [{week, pid, pts}]   (defenses that faced it)
   const mine = {};           // pid -> [{week, team, opp, pts, snp}]
+  const allowed = {};        // defense|week -> { offense, rush, rec }  — every player, not just starters
   weeks.forEach((w, i) => {
     (per[i] || []).forEach(r => {
       const pid = r[0], team = r[1], opp = r[2], pos = r[3], pts = r[4], snp = r[5];
       if (pos === 'DEF') { (dst[opp] = dst[opp] || []).push({ week: w, pid: pid, pts: pts }); return; }
+      const ak = opp + '|' + w;
+      const a = allowed[ak] || (allowed[ak] = { defense: opp, week: w, offense: team, rush: 0, rec: 0 });
+      a.rush += Number(r[6]) || 0;
+      a.rec += Number(r[7]) || 0;
       const k = team + '|' + w + '|' + pos;
       (games[k] = games[k] || []).push({ pid: pid, pts: pts, snp: snp, opp: opp, team: team, week: w });
       (mine[pid] = mine[pid] || []).push({ week: w, team: team, opp: opp, pts: pts, snp: snp });
@@ -6593,8 +6601,44 @@ function dvpIndex(weeks, per) {
     rows.forEach((r, i) => r.rank = i + 1);
     table[slot] = { rows: rows, by: Object.fromEntries(rows.map(r => [r.team, r])), n: rows.length };
   });
-  return { games: games, mine: mine, table: table };
+
+  /* What each defense gives up as a whole, per game: receiving yards (what a quarterback,
+     receiver or tight end lives on) and rushing yards (what a back does). Every player
+     counts here — this is the team's volume allowed, the second opinion beside the
+     fantasy points, which turn on touchdowns and on who happened to start. */
+  const yds = {};
+  ['rush', 'rec'].forEach(kind => {
+    const per = {};
+    Object.keys(allowed).forEach(k => {
+      const a = allowed[k];
+      (per[a.defense] = per[a.defense] || []).push({ week: a.week, offense: a.offense, value: a[kind] });
+    });
+    const rows = Object.keys(per).map(t => ({ team: t, games: per[t].sort((x, y) => x.week - y.week),
+      avg: per[t].reduce((x, y) => x + y.value, 0) / per[t].length })).sort((a, b) => b.avg - a.avg);
+    rows.forEach((r, i) => r.rank = i + 1);
+    yds[kind] = { rows: rows, by: Object.fromEntries(rows.map(r => [r.team, r])), n: rows.length };
+  });
+
+  /* The overall rating: the two ranks averaged, best first. Fantasy points break a tie,
+     since they are what the week is actually decided on. */
+  const overall = {};
+  Object.keys(table).forEach(slot => {
+    const kind = DVP_YDS[slot];
+    if (!kind) return;
+    const list = table[slot].rows.filter(r => yds[kind].by[r.team]).map(r => ({
+      team: r.team, score: (r.rank + yds[kind].by[r.team].rank) / 2, avg: r.avg }));
+    list.sort((a, b) => a.score - b.score || b.avg - a.avg);
+    const by = {};
+    list.forEach((r, i) => by[r.team] = i + 1);
+    overall[slot] = { by: by, n: list.length };
+  });
+  return { games: games, mine: mine, table: table, yds: yds, overall: overall };
 }
+
+// Which team total sits beside the points for each kind of player. A defense is rated on
+// what defenses score against its opponent and has no yardage counterpart.
+const DVP_YDS = { QB1: 'rec', WR: 'rec', TE1: 'rec', RB1: 'rush', RB2: 'rush' };
+const DVP_YDS_LABEL = { rec: 'rec yds', rush: 'rush yds' };
 
 /* Which figure applies to a player. A back is rated against what RB1s or RB2s score,
    by the role his own recent snaps give him; a defense against the offense it faces. */
@@ -6654,14 +6698,27 @@ function dvpRating(pid) {
   const t = D.table[slot];
   const row = t && t.by[opp.team];
   if (!row) return { slot: slot, opp: opp, none: true };
-  return { slot: slot, opp: opp, avg: row.avg, rank: row.rank, of: t.n, games: row.games };
+  const out = { slot: slot, opp: opp, avg: row.avg, rank: row.rank, of: t.n, games: row.games };
+  const kind = DVP_YDS[slot];
+  const y = kind && D.yds[kind].by[opp.team];
+  if (y) {
+    out.ydsKind = kind; out.ydsAvg = y.avg; out.ydsRank = y.rank; out.ydsOf = D.yds[kind].n;
+    out.ydsByWeek = Object.fromEntries(y.games.map(g => [g.week, g.value]));
+    const o = D.overall[slot];
+    if (o && o.by[opp.team]) { out.overall = o.by[opp.team]; out.overallOf = o.n; }
+  }
+  return out;
 }
 
 // Green where a lot is given up, red where little is.
-function dvpTone(r) {
-  if (!r || r.rank == null) return '';
-  const third = r.of / 3;
-  return r.rank <= third ? 'good' : (r.rank <= 2 * third ? 'ok' : 'bad');
+function dvpTone(r, rank, of) {
+  if (rank == null) {
+    if (!r || r.rank == null) return '';
+    rank = r.overall != null ? r.overall : r.rank;
+    of = r.overall != null ? r.overallOf : r.of;
+  }
+  const third = of / 3;
+  return rank <= third ? 'good' : (rank <= 2 * third ? 'ok' : 'bad');
 }
 
 function dvpOrdinal(n) {
@@ -6675,8 +6732,14 @@ function dvpLineHtml(pid, r) {
   if (r.bye) return `<span class="dvp-chip">bye this week</span>`;
   const at = (r.opp.away ? '@' : 'vs ') + r.opp.team;
   if (r.none) return `<span class="dvp-chip">${escHtml(at)} · no games yet</span>`;
-  return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · <b>${r.avg.toFixed(1)}</b> to ${
-    DVP_SLOTS[r.slot].label} · ${dvpOrdinal(r.rank)} most</span>`;
+  const pts = `<span class="dvp-part ${dvpTone(r, r.rank, r.of)}"><b>${r.avg.toFixed(1)}</b> pts to ${
+    DVP_SLOTS[r.slot].label} (${dvpOrdinal(r.rank)})</span>`;
+  if (r.overall == null) {
+    return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · ${dvpOrdinal(r.rank)} most</span> · ${pts}`;
+  }
+  const yd = `<span class="dvp-part ${dvpTone(r, r.ydsRank, r.ydsOf)}"><b>${Math.round(r.ydsAvg)}</b> ${
+    DVP_YDS_LABEL[r.ydsKind]}/g (${dvpOrdinal(r.ydsRank)})</span>`;
+  return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · <b>${dvpOrdinal(r.overall)}</b> best</span> · ${pts} · ${yd}`;
 }
 
 // Every game behind the figure: who started against them, who didn't count, and why.
@@ -6692,17 +6755,26 @@ function dvpBreakdownHtml(pid, r) {
           return `<span class="dvp-p ${counted ? 'in' : 'out'}">${escHtml(tickerName(x.pid))} <i>${
             Math.round(x.snp)} snp</i> ${x.pts.toFixed(1)}</span>`;
         }).join('');
+    const ty = r.ydsByWeek ? r.ydsByWeek[g.week] : null;
     return `<tr><td class="dvp-wk">${g.week}</td><td class="dvp-off">${escHtml(g.offense)}</td>
-      <td class="dvp-v">${g.value.toFixed(1)}</td><td class="dvp-ppl">${people}</td></tr>`;
+      <td class="dvp-v">${g.value.toFixed(1)}</td>${r.ydsByWeek ? `<td class="dvp-v">${ty == null ? '—' : Math.round(ty)}</td>` : ''}
+      <td class="dvp-ppl">${people}</td></tr>`;
   }).join('');
   const how = isDst
     ? `What the defenses facing ${escHtml(r.opp.team)} scored, game by game.`
     : `Who started is decided by snaps in each game, not by points.${S.n > 1
         ? ' The figure is the average of the ' + S.n + ' receivers with the most snaps.'
         : (S.from ? ' The back with the second-most snaps is the RB2.' : '')} Greyed names played but don't count towards it.`;
-  return `<table class="dvp-tbl"><thead><tr><th>WK</th><th>${isDst ? 'D/ST' : 'OFF'}</th><th>PTS</th>
+  const ydHead = r.ydsByWeek ? `<th>${r.ydsKind === 'rush' ? 'RUSH' : 'REC'} YDS</th>` : '';
+  const overallHow = r.overall != null
+    ? ` The overall rating averages two ranks: ${DVP_SLOTS[r.slot].label} fantasy points, and the ${
+        DVP_YDS_LABEL[r.ydsKind]} the whole team gave up per game, every player counted. ${escHtml(r.opp.team)} is ${
+        dvpOrdinal(r.rank)} in points and ${dvpOrdinal(r.ydsRank)} in ${DVP_YDS_LABEL[r.ydsKind]}, ${
+        dvpOrdinal(r.overall)} overall of ${r.overallOf}.`
+    : '';
+  return `<table class="dvp-tbl"><thead><tr><th>WK</th><th>${isDst ? 'D/ST' : 'OFF'}</th><th>PTS</th>${ydHead}
       <th>${isDst ? '' : 'PLAYERS (snaps · pts)'}</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="tb-meta dvp-how">${how} Through week ${state.dvp.upto}.</div>`;
+    <div class="tb-meta dvp-how">${how}${overallHow} Through week ${state.dvp.upto}.</div>`;
 }
 
 // The player-card section: the figure in the summary, the games behind it inside.
