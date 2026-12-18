@@ -10147,7 +10147,9 @@ async function loadMyTeamOpp(rid) {
   if (target0) target0.innerHTML = `<div class="status"><div class="spinner"></div><p>Loading matchups…</p></div>`;
   const wk = currentNflWeek();
   try {
-    await Promise.all([dvpEnsure(), loadSchedule(statsSeason()), loadProjections(wk), ensureWeekMatchups(wk)]);
+    await Promise.all([dvpEnsure(), loadSchedule(statsSeason()), loadProjections(wk), ensureWeekMatchups(wk),
+      // Player values order each position on the bench, as on the News and Scores views.
+      loadValues().catch(() => {})]);
   } catch (e) {}
   if (!viewActive('teams', 'myteam') || myTeamView() !== 'opp') return;
   const target = document.getElementById('myTeamArea');
@@ -10241,8 +10243,8 @@ async function loadMyTeamOpp(rid) {
   html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
     (starters.length ? starters.map(pid => row(pid, LU.slotOf[pid] || '')).join('')
                      : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
-  // The bench is read here for who might start instead, so it runs best projection first.
-  html += section('Bench', G.bench.slice().sort((a, b) => (projPoints(b) || 0) - (projPoints(a) || 0)));
+  // Bench in the same order as the News and Scores views: by position, best first.
+  html += section('Bench', G.bench);
   html += section('Injured reserve', G.ir);
   html += section('Taxi squad', G.taxi);
   target.innerHTML = html;
