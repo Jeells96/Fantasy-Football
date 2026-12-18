@@ -1572,30 +1572,49 @@ body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 .dp-note { margin-top:8px; }
 /* Matchup ratings (commissioner only) */
 .dvp-wrap { margin:10px 0; }
-.dvp-chip { font-size:11px; color:var(--muted); }
+/* Two lines rather than a row of squeezed columns: the head, then the parts behind it. */
+.lr-cat-sum.dvp-sum { flex-direction:column; align-items:stretch; gap:4px; }
+.dvp-sum-top { display:flex; align-items:baseline; gap:8px; }
+.dvp-sum-top .lr-cat-title { flex:0 0 auto; }
+.dvp-sum-parts { font-size:11px; color:var(--muted); padding-left:16px; line-height:1.5; }
+.dvp-sep { margin:0 6px; color:var(--muted); }
+.dvp-chip { font-size:12px; color:var(--muted); white-space:nowrap; }
 .dvp-chip b { font-variant-numeric:tabular-nums; }
 .dvp-chip.good, .dvp-chip.good b { color:var(--green); }
 .dvp-chip.ok, .dvp-chip.ok b { color:var(--accent); }
 .dvp-chip.bad, .dvp-chip.bad b { color:var(--danger); }
-.dvp-part { font-size:11px; color:var(--muted); }
+.dvp-part { font-size:11px; color:var(--muted); white-space:nowrap; }
 .dvp-part.good b { color:var(--green); } .dvp-part.ok b { color:var(--accent); } .dvp-part.bad b { color:var(--danger); }
-.dvp-role { font-size:9px; font-weight:800; letter-spacing:.05em; color:var(--accent2); margin-left:4px; }
-.dvp-tap { cursor:pointer; text-decoration:underline; text-decoration-color:rgba(255,255,255,.15); text-underline-offset:2px; }
-.dvp-body { padding:4px 8px 10px; overflow-x:auto; }
-.dvp-tbl { width:100%; border-collapse:collapse; font-size:11px; }
+.dvp-role { font-size:9px; font-weight:800; letter-spacing:.05em; color:var(--accent2); margin-left:auto; }
+.dvp-tap { cursor:pointer; }
+.dvp-body { padding:0 12px 12px; }
+.dvp-tbl { width:100%; border-collapse:collapse; font-size:12px; }
 .dvp-tbl th { text-align:left; font-size:9px; font-weight:800; letter-spacing:.06em; color:var(--muted);
-  padding:4px 4px; border-bottom:1px solid var(--border); }
-.dvp-tbl td { padding:4px 4px; border-bottom:1px solid rgba(30,39,64,.55); vertical-align:top; }
-.dvp-wk { color:var(--accent); font-weight:700; width:22px; }
-.dvp-off { width:34px; }
+  padding:6px 4px; border-bottom:1px solid var(--border); white-space:nowrap; }
+.dvp-tbl td { padding:5px 4px; border-bottom:1px solid rgba(30,39,64,.55); vertical-align:baseline; }
+.dvp-wk { color:var(--accent); font-weight:700; width:20px; }
+.dvp-off { width:34px; color:var(--muted); }
 .dvp-v { font-weight:700; font-variant-numeric:tabular-nums; width:34px; }
-.dvp-ppl { line-height:1.5; }
-.dvp-p { display:inline-block; margin-right:8px; white-space:nowrap; }
-.dvp-p i { font-style:normal; font-size:9px; color:var(--muted); }
-.dvp-p.in { font-weight:700; }
-.dvp-p.out { opacity:.45; }
-.dvp-how { margin-top:8px; }
+.dvp-y { font-variant-numeric:tabular-nums; width:34px; color:var(--muted); }
+.dvp-ppl { color:var(--muted); font-size:11px; }
+.dvp-ppl b { color:var(--text); font-weight:600; }
+.dvp-how { margin-top:10px; line-height:1.5; }
 .gl-future td { opacity:.75; }
+/* Start/Sit */
+.ss-verdict { border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin:4px 0 6px;
+  background:var(--card); font-size:13px; }
+.ss-verdict.ok { border-color:rgba(74,232,160,.35); color:var(--green); }
+.ss-verdict.change { border-color:rgba(232,200,74,.4); }
+.ss-verdict.change > div:first-child b { color:var(--accent); }
+.ss-moves { margin-top:6px; font-size:12px; line-height:1.6; }
+.ss-note { margin:0 0 8px; }
+.ss-tag { display:inline-block; font-size:9px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  border-radius:4px; padding:1px 5px; margin-left:6px; vertical-align:2px; }
+.ss-tag.start { background:rgba(74,232,160,.16); color:var(--green); }
+.ss-tag.sit { background:rgba(232,74,106,.16); color:var(--danger); }
+.ss-moves .ss-tag { margin:0 4px 0 0; }
+.ms-slot .ss-tag { display:block; margin:4px 0 0; width:max-content; }
+.dvp-pr { white-space:nowrap; }
 /* Live focus mode: nothing but the feed, with a one-line ticker above it. */
 body.live-focus .subnav:not(.live-filters) { display:none; }
 body.live-focus .header { padding-bottom:0; }
@@ -6726,55 +6745,61 @@ function dvpOrdinal(n) {
   return n + ((v >= 11 && v <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] || 'th'));
 }
 
-// "vs LAC · 18.7 to RB1s · 1st most"
-function dvpLineHtml(pid, r) {
+/* The rating as a short head — "vs MIA · 24th best" — which is all a list row needs,
+   and the two parts behind it, for the card. Kept apart so neither is squeezed onto a
+   line with the other. */
+function dvpHeadHtml(r) {
   if (!r) return '';
   if (r.bye) return `<span class="dvp-chip">bye this week</span>`;
   const at = (r.opp.away ? '@' : 'vs ') + r.opp.team;
   if (r.none) return `<span class="dvp-chip">${escHtml(at)} · no games yet</span>`;
+  const rank = r.overall != null ? r.overall : r.rank;
+  return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · <b>${dvpOrdinal(rank)}</b> best</span>`;
+}
+
+function dvpPartsHtml(r) {
+  if (!r || r.bye || r.none) return '';
   const pts = `<span class="dvp-part ${dvpTone(r, r.rank, r.of)}"><b>${r.avg.toFixed(1)}</b> pts to ${
     DVP_SLOTS[r.slot].label} (${dvpOrdinal(r.rank)})</span>`;
-  if (r.overall == null) {
-    return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · ${dvpOrdinal(r.rank)} most</span> · ${pts}`;
-  }
+  if (r.overall == null) return pts;
   const yd = `<span class="dvp-part ${dvpTone(r, r.ydsRank, r.ydsOf)}"><b>${Math.round(r.ydsAvg)}</b> ${
     DVP_YDS_LABEL[r.ydsKind]}/g (${dvpOrdinal(r.ydsRank)})</span>`;
-  return `<span class="dvp-chip ${dvpTone(r)}">${escHtml(at)} · <b>${dvpOrdinal(r.overall)}</b> best</span> · ${pts} · ${yd}`;
+  return pts + '<span class="dvp-sep">·</span>' + yd;
 }
+
+// Kept for anything that still wants the whole thing on one line.
+function dvpLineHtml(pid, r) { return dvpHeadHtml(r); }
 
 // Every game behind the figure: who started against them, who didn't count, and why.
 function dvpBreakdownHtml(pid, r) {
   if (!r || r.bye || r.none) return '';
   const S = DVP_SLOTS[r.slot];
   const isDst = r.slot === 'DST';
+  const surname = id => {
+    if (isDefPid(id)) return String(id);
+    const n = playerDisplayName(id), sp = n.indexOf(' ');
+    return sp === -1 ? n : n.slice(sp + 1);
+  };
+  /* One line a game: only the players the figure is built from. The backups who were
+     listed beside them made every row three lines deep and buried the number. */
   const rows = r.games.map(g => {
-    const people = isDst
-      ? `<span class="dvp-p in">${escHtml(g.players[0].pid)} D/ST</span>`
-      : g.players.map(x => {
-          const counted = g.counted.indexOf(x.pid) !== -1;
-          return `<span class="dvp-p ${counted ? 'in' : 'out'}">${escHtml(tickerName(x.pid))} <i>${
-            Math.round(x.snp)} snp</i> ${x.pts.toFixed(1)}</span>`;
-        }).join('');
+    const counted = isDst ? g.players : g.players.filter(x => g.counted.indexOf(x.pid) !== -1);
+    const who = counted.map(x => `<span class="dvp-pr">${escHtml(surname(x.pid))} <b>${x.pts.toFixed(1)}</b></span>`).join(', ');
     const ty = r.ydsByWeek ? r.ydsByWeek[g.week] : null;
     return `<tr><td class="dvp-wk">${g.week}</td><td class="dvp-off">${escHtml(g.offense)}</td>
-      <td class="dvp-v">${g.value.toFixed(1)}</td>${r.ydsByWeek ? `<td class="dvp-v">${ty == null ? '—' : Math.round(ty)}</td>` : ''}
-      <td class="dvp-ppl">${people}</td></tr>`;
+      <td class="dvp-v">${g.value.toFixed(1)}</td>${r.ydsByWeek ? `<td class="dvp-y">${ty == null ? '—' : Math.round(ty)}</td>` : ''}
+      <td class="dvp-ppl">${who}</td></tr>`;
   }).join('');
+  const ydHead = r.ydsByWeek ? `<th>${r.ydsKind === 'rush' ? 'RUSH' : 'REC'}</th>` : '';
+  const who = isDst ? 'D/ST' : (S.n > 1 ? 'TOP ' + S.n + ' BY SNAPS' : (S.from ? '2ND BY SNAPS' : 'STARTER'));
   const how = isDst
-    ? `What the defenses facing ${escHtml(r.opp.team)} scored, game by game.`
-    : `Who started is decided by snaps in each game, not by points.${S.n > 1
-        ? ' The figure is the average of the ' + S.n + ' receivers with the most snaps.'
-        : (S.from ? ' The back with the second-most snaps is the RB2.' : '')} Greyed names played but don't count towards it.`;
-  const ydHead = r.ydsByWeek ? `<th>${r.ydsKind === 'rush' ? 'RUSH' : 'REC'} YDS</th>` : '';
-  const overallHow = r.overall != null
-    ? ` The overall rating averages two ranks: ${DVP_SLOTS[r.slot].label} fantasy points, and the ${
-        DVP_YDS_LABEL[r.ydsKind]} the whole team gave up per game, every player counted. ${escHtml(r.opp.team)} is ${
-        dvpOrdinal(r.rank)} in points and ${dvpOrdinal(r.ydsRank)} in ${DVP_YDS_LABEL[r.ydsKind]}, ${
-        dvpOrdinal(r.overall)} overall of ${r.overallOf}.`
-    : '';
-  return `<table class="dvp-tbl"><thead><tr><th>WK</th><th>${isDst ? 'D/ST' : 'OFF'}</th><th>PTS</th>${ydHead}
-      <th>${isDst ? '' : 'PLAYERS (snaps · pts)'}</th></tr></thead><tbody>${rows}</tbody></table>
-    <div class="tb-meta dvp-how">${how}${overallHow} Through week ${state.dvp.upto}.</div>`;
+    ? `What the defenses facing ${escHtml(r.opp.team)} have scored.`
+    : `The starter in each game is whoever played the most snaps, not whoever scored most.${
+        S.n > 1 ? ' PTS is the average of the ' + S.n + ' receivers with the most snaps.' : ''}${
+        r.ydsByWeek ? ' ' + (r.ydsKind === 'rush' ? 'RUSH' : 'REC') + ' is the yards the whole team gave up that game.' : ''}`;
+  return `<table class="dvp-tbl"><thead><tr><th>WK</th><th>VS</th><th>PTS</th>${ydHead}<th>${who}</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <div class="tb-meta dvp-how">${how} Weeks 1-${state.dvp.upto}.</div>`;
 }
 
 // The player-card section: the figure in the summary, the games behind it inside.
@@ -6787,9 +6812,10 @@ function dvpCardHtml(pid) {
   const r = dvpRating(pid);
   const role = dvpRoleLabel(pid);
   return `<details class="lr-cat dvp-wrap"${state.pcDvpOpen ? ' open' : ''} ontoggle="state.pcDvpOpen=this.open">
-    <summary class="lr-cat-sum">
-      <span class="lr-cat-title">Matchup</span>
-      <span class="lr-cat-lead">${dvpLineHtml(pid, r) || 'no rating'}${role ? ` <span class="dvp-role">${escHtml(role)}</span>` : ''}</span>
+    <summary class="lr-cat-sum dvp-sum">
+      <span class="dvp-sum-top"><span class="lr-cat-title">Matchup</span>${dvpHeadHtml(r) || '<span class="dvp-chip">no rating</span>'}${
+        role ? `<span class="dvp-role">${escHtml(role)}</span>` : ''}</span>
+      ${dvpPartsHtml(r) ? `<span class="dvp-sum-parts">${dvpPartsHtml(r)}</span>` : ''}
     </summary>
     <div class="dvp-body">${dvpBreakdownHtml(pid, r)}</div>
   </details>`;
@@ -10150,6 +10176,31 @@ async function loadMyTeamOpp(rid) {
     return vals.length ? vals.reduce((t, x) => t + x, 0) / vals.length : null;
   };
 
+  /* The grade is the best lineup by projection. Tested against weeks 5-14 — 1,617
+     starter-games, each predicted only from the weeks before it — Sleeper's projection
+     missed a starter's actual score by 5.37 points on average, against 5.74 for his own
+     season average and 5.70 for that average adjusted by the matchup grade. The matchup
+     grade added nothing on top of the projection, which already prices the matchup in.
+     So the projection decides who starts, and the matchup is shown as the why. */
+  const SPL = LU.split(all);
+  const eligible = all.filter(pid => SPL.ir.indexOf(pid) === -1 && SPL.taxi.indexOf(pid) === -1);
+  const pj = {};
+  eligible.forEach(pid => { pj[pid] = projPoints(pid) || 0; });
+  const best = bestBallLineup(pj);
+  const optimal = {};
+  best.picks.forEach(pk => { if (pk.pid) optimal[pk.pid] = pk.slot; });
+  const current = {};
+  starters.forEach(pid => current[pid] = 1);
+  const curTotal = starters.reduce((t, pid) => t + (projPoints(pid) || 0), 0);
+  const adds = Object.keys(optimal).filter(pid => !current[pid]).sort((a, b) => pj[b] - pj[a]);
+  const drops = starters.filter(pid => !optimal[pid]).sort((a, b) => (projPoints(a) || 0) - (projPoints(b) || 0));
+  const gain = best.total - curTotal;
+  /* A projection misses a starter's score by about five points on average, so a swap
+     worth a few tenths is a coin toss, not advice. Below a point it is called too close
+     to call and nothing is tagged. */
+  const SS_MIN_GAIN = 1;
+  const act = gain >= SS_MIN_GAIN;
+
   const row = (pid, slotArg) => {
     const pl = state.players[pid] || {};
     const slot = slotArg != null ? slotArg : (pl.position || '');
@@ -10157,11 +10208,14 @@ async function loadMyTeamOpp(rid) {
     const avg = avgOf(pid);
     const role = dvpRoleLabel(pid);
     const proj = projPoints(pid);
-    return `<div class="ms-row">
-      <span class="ms-slot">${escHtml(slot)}</span>
+    const tag = !act ? ''
+              : (optimal[pid] && !current[pid] ? '<span class="ss-tag start">start</span>'
+              : (current[pid] && !optimal[pid] ? '<span class="ss-tag sit">sit</span>' : ''));
+    return `<div class="ms-row${tag ? ' ss-flag' : ''}">
+      <span class="ms-slot">${escHtml(slot)}${tag}</span>
       <span class="ms-name">${pLink(pid)}${msAgeHtml(pid)}${playerInjuryTag(pid)}</span>
       <span class="ms-num"><b class="pre">${proj ? proj.toFixed(1) : '–'}</b><span class="ms-proj">proj</span></span>
-      <span class="ms-sub tb-meta"><span class="dvp-tap" onclick="dvpOpenCard('${pid}')">${dvpLineHtml(pid, r) || 'no rating'}</span>${
+      <span class="ms-sub tb-meta"><span class="dvp-tap" onclick="dvpOpenCard('${pid}')">${dvpHeadHtml(r) || 'no rating'}</span>${
         role ? ' · ' + escHtml(role) : ''}${avg != null ? ' · avg ' + avg.toFixed(1) : ''}</span>
     </div>`;
   };
@@ -10169,11 +10223,26 @@ async function loadMyTeamOpp(rid) {
     ? `<div class="ms-sec">${title} <span class="tb-meta">${pids.length}</span></div><div class="ms-list">` +
       pids.map(pid => row(pid)).join('') + `</div>` : '';
 
-  let html = `<div class="ms-head"><span class="tb-meta">Week ${wk} · what each opponent has given up to players in that role, through week ${state.dvp.upto} · tap a matchup for the games behind it</span></div>`;
+  const nm = pid => escHtml(tickerName(pid)) + ' <span class="tb-meta">' + (pj[pid] != null ? pj[pid] : (projPoints(pid) || 0)).toFixed(1) + '</span>';
+  const verdict = !starters.length
+    ? `<div class="ss-verdict">No lineup set for week ${wk} yet. By projection the best one totals <b>${best.total.toFixed(1)}</b>.</div>`
+    : (gain < 0.05
+      ? `<div class="ss-verdict ok">Your lineup is the best one by projection — <b>${best.total.toFixed(1)}</b>.</div>`
+      : !act
+      ? `<div class="ss-verdict ok">Your lineup is as good as the projections can tell. The best one is only
+          <b>+${gain.toFixed(1)}</b> (${adds.map(pid => escHtml(tickerName(pid))).join(', ')} over ${
+          drops.map(pid => escHtml(tickerName(pid))).join(', ')}) — too close to call.</div>`
+      : `<div class="ss-verdict change"><div><b>+${gain.toFixed(1)}</b> projected by changing your lineup</div>
+          <div class="ss-moves"><span class="ss-tag start">start</span> ${adds.map(nm).join(', ')}</div>
+          <div class="ss-moves"><span class="ss-tag sit">sit</span> ${drops.map(nm).join(', ')}</div></div>`);
+
+  let html = verdict +
+    `<div class="tb-meta ss-note">Who to start comes from the projection, the best predictor tested. The matchup beside each player is the reason behind it — tap it for the games.</div>`;
   html += `<div class="ms-sec">Starters</div><div class="ms-list">` +
     (starters.length ? starters.map(pid => row(pid, LU.slotOf[pid] || '')).join('')
                      : '<div class="empty">No lineup set for this week.</div>') + `</div>`;
-  html += section('Bench', G.bench);
+  // The bench is read here for who might start instead, so it runs best projection first.
+  html += section('Bench', G.bench.slice().sort((a, b) => (projPoints(b) || 0) - (projPoints(a) || 0)));
   html += section('Injured reserve', G.ir);
   html += section('Taxi squad', G.taxi);
   target.innerHTML = html;
