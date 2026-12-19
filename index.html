@@ -983,6 +983,18 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mode-btn.active { background:var(--accent); border-color:var(--accent); color:#000; font-weight:600; }
 
 .tb-teams { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+/* Team strengths & weaknesses in the builder: a collapsed section, one card per team. */
+details.tb-sw { margin-bottom:14px; }
+details.tb-sw > summary { list-style:none; cursor:pointer; margin:0 0 10px; }
+details.tb-sw > summary::-webkit-details-marker { display:none; }
+details.tb-sw > summary::after { content:' ▸'; }
+details.tb-sw[open] > summary::after { content:' ▾'; }
+.sw-grid { display:grid; grid-template-columns:1fr; gap:10px; }
+@media (min-width:640px) { .sw-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+.sw-team { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; min-width:0; }
+.sw-head { display:flex; align-items:center; gap:8px; }
+.sw-head .verdict { margin-left:auto; }
+.sw-line { font-size:.82rem; margin-top:6px; }
 .tb-chip {
   display:inline-flex; align-items:center; gap:8px; background:var(--surface);
   border:1px solid var(--border); border-radius:999px; padding:6px 8px 6px 12px;
@@ -5041,6 +5053,9 @@ function tradeBuilderHtml() {
   }
   html += `</div>`;
 
+  // Once there's someone to trade with: each side's strengths and weaknesses, collapsed.
+  if (parts.length >= 2) html += tbTeamsSWHtml(parts);
+
   // With one team (yours, by default) you can still start: searching a player pulls their
   // team in automatically, so only prompt when there's no team at all.
   if (!parts.length) {
@@ -5192,6 +5207,48 @@ function tradeBuilderHtml() {
   html += `</div>`;
 
   return html;
+}
+
+/* Each team in the trade, the way Team Analysis reads it: contending or rebuilding, how its
+   starting lineup ranks at each position against the league, and where it's strong or
+   needs help. Collapsed until opened, and remembered for the visit. */
+function tbTeamsSWHtml(parts) {
+  let league;
+  try { league = analyzeLeague(); } catch (e) { return ''; }
+  const ids = Object.keys(league.teams);
+  const n = ids.length || 1;
+  const POS = ['QB','RB','WR','TE'];
+  const rankBy = (rid, f) => ids.slice().sort((a,b) => f(league.teams[b]) - f(league.teams[a])).indexOf(String(rid)) + 1;
+  const maxStrength = Math.max.apply(null, POS.map(p => league.avg[p] * 1.6));
+  const body = parts.map(rid => {
+    const t = league.teams[String(rid)];
+    if (!t) return '';
+    const posRank = {};
+    POS.forEach(pos => posRank[pos] = rankBy(rid, x => x.strength[pos]));
+    const strong = POS.filter(pos => posRank[pos] <= Math.max(1, Math.round(n / 4)) && !(t.deficit[pos] > 0.05));
+    const needs = weakestSpots(t);
+    const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
+    const bars = POS.map(pos => {
+      const pct = Math.max(3, Math.min(100, (t.strength[pos] / maxStrength) * 100));
+      const d = t.deficit[pos];
+      const cls = d > 0.25 ? 'weak' : (d > 0.05 ? 'mid' : '');
+      return `<div class="need-bar-row"><span class="need-bar-label">${pos}</span>
+        <span class="need-bar ${cls}"><span style="width:${pct}%"></span></span>
+        <span class="need-bar-note"><b>${Math.round(t.strength[pos]).toLocaleString()}</b> · #${posRank[pos]}/${n}</span></div>`;
+    }).join('');
+    return `<div class="sw-team"><div class="sw-head">${avatarHtml(rid, 22)}<b>${escHtml(teamName(rid))}</b>
+        <span class="verdict ${t.mode}">${t.mode === 'contend' ? 'Contending' : 'Rebuilding'}</span></div>
+      <div class="tb-meta" style="margin:2px 0 8px">${formatRecord(getTeamRecord(roster))} · starters #${rankBy(rid, x => x.now)}/${n} · dynasty #${
+        rankBy(rid, x => x.future)}/${n} · ${t.picks.length} picks · avg age ${t.age ? t.age.toFixed(1) : '–'}</div>
+      ${bars}
+      <div class="sw-line">${strong.length ? `<span class="tx-add">Strong:</span> ${strong.join(', ')}` : ''}${strong.length && needs.length ? ' · ' : ''}${
+        needs.length ? `<span class="tx-drop">Needs:</span> ${needs.join(', ')}` : ''}${!strong.length && !needs.length ? 'No glaring hole; nothing far above the league either.' : ''}</div></div>`;
+  }).join('');
+  return `<details class="tb-sw" ${state.tbSWOpen ? 'open' : ''} ontoggle="state.tbSWOpen=this.open">
+    <summary class="detail-title">Team strengths &amp; weaknesses</summary>
+    <div class="sw-grid">${body}</div>
+    <div class="tb-meta" style="margin:4px 0 14px">Bars are each team's starting-lineup value at the position against the league average (the same measure as Team Analysis); red and gold mark a spot below average.</div>
+  </details>`;
 }
 
 function tbCardHtml(pid, from, M, added, isSearch) {

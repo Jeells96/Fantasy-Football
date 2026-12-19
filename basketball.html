@@ -401,6 +401,13 @@ details.sugg:not([open]) > summary::after { content:' ▸'; }
 .tb-dest-options button, .tb-dest-cancel { background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:9px; padding:10px; cursor:pointer; }
 .tb-dest-cancel { margin-top:8px; width:100%; color:var(--muted); }
 
+.sw-grid { display:grid; grid-template-columns:1fr; gap:10px; margin-bottom:6px; }
+@media (min-width:640px) { .sw-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+.sw-team { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; min-width:0; }
+.sw-head { display:flex; align-items:center; gap:8px; }
+.sw-head .verdict { margin-left:auto; }
+.sw-ranks { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.76rem; color:var(--muted); margin-bottom:6px; }
+.sw-line { font-size:.8rem; margin-top:6px; }
 /* ---------- player card ---------- */
 .pc-bio { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.78rem; color:var(--muted); margin:-4px 0 10px; }
 .pc-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-bottom:10px; }
@@ -419,9 +426,9 @@ details.sugg:not([open]) > summary::after { content:' ▸'; }
 
 /* ---------- reports ---------- */
 .bar-row { display:grid; grid-template-columns:84px minmax(0,1fr) 52px; gap:8px; align-items:center; font-size:.78rem; padding:3px 0; }
-.bar-row .b { height:9px; border-radius:5px; background:var(--border); overflow:hidden; }
-.bar-row .b i { display:block; height:100%; background:var(--accent2); }
-.bar-row.mine .b i { background:var(--accent); }
+.bar-row .bt { height:9px; border-radius:5px; background:var(--border); overflow:hidden; }
+.bar-row .bt i { display:block; height:100%; background:var(--accent2); }
+.bar-row.mine .bt i { background:var(--accent); }
 .bar-row .v { text-align:right; font-family:'DM Mono', monospace; color:var(--muted); }
 .grade { display:inline-block; min-width:26px; text-align:center; font-family:'DM Mono', monospace; font-weight:700; font-size:.74rem;
   padding:1px 5px; border-radius:5px; }
@@ -1840,7 +1847,7 @@ async function viewReports(live) {
     const rk = profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) + 1;
     const [l, c] = gradeOf(rk, n);
     return `<div class="bar-row ${isMine(p.rid) ? 'mine' : ''}"><span>${s} <span class="grade ${c}">${l}</span></span>
-      <span class="b"><i style="width:${(p.byPos[s] / maxPos * 100).toFixed(1)}%"></i></span><span class="v">#${rk}</span></div>`;
+      <span class="bt"><i style="width:${(p.byPos[s] / maxPos * 100).toFixed(1)}%"></i></span><span class="v">#${rk}</span></div>`;
   }).join('');
   const strong = SLOT_ORDER.filter(s => profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) < 2);
   const weak = SLOT_ORDER.filter(s => profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) >= n - 2);
@@ -2002,6 +2009,7 @@ function tradeBuilderHtml() {
   if (notIn.length) html += `<select class="tb-addteam" onchange="if(this.value)tbAddTeam(this.value)"><option value="">${parts.length ? '+ Add team' : '+ Choose a team'}</option>${
     notIn.map(t => `<option value="${t}">${esc(teamName(t))}</option>`).join('')}</select>`;
   html += `</div>`;
+  if (parts.length >= 2) html += tbTeamsSWHtml(parts);
   if (parts.length < 2 && !tb.assets.length) {
     html += `<div class="tb-verdict close">${parts.length ? 'Add the team you’re trading with above, or search a player — his team joins the deal.'
       : 'Add a team above, or search a player to start (their team joins the deal).'}</div>`;
@@ -2099,6 +2107,36 @@ function tradeBuilderHtml() {
     discounts the rest by up to 20% depending on how good they are — the same rule as the football builder. Picks whose slot
     isn't set yet are valued at the middle of the round; change that on the pick once it's in the trade.</p>`;
   return html;
+}
+
+/* Each team in the trade: where it stands, how it ranks now and for the future, and where
+   it's strong or thin — the same measures as Teams › Reports. Collapsed until opened. */
+function tbTeamsSWHtml(parts) {
+  const ids = rosterIds();
+  const profs = Object.fromEntries(ids.map(r => [r, teamProfile(r)]));
+  const n = ids.length;
+  const rankOf = (rid, k, asc) => ids.slice().sort((a, b) => asc ? profs[a][k] - profs[b][k] : profs[b][k] - profs[a][k]).indexOf(rid) + 1;
+  const posRk = (rid, ps) => ids.slice().sort((a, b) => profs[b].byPos[ps] - profs[a].byPos[ps]).indexOf(rid) + 1;
+  const maxPos = Math.max(1, ...ids.map(r => Math.max(...SLOT_ORDER.map(ps => profs[r].byPos[ps]))));
+  const g = rk => { const [l, c] = gradeOf(rk, n); return `<span class="grade ${c}">${l}</span>`; };
+  const body = parts.map(rid => {
+    const p = profs[rid];
+    const st = teamStatus(rid);
+    const strong = SLOT_ORDER.filter(ps => posRk(rid, ps) <= 2);
+    const weak = SLOT_ORDER.filter(ps => posRk(rid, ps) >= n - 1);
+    return `<div class="sw-team"><div class="sw-head">${avatar(rid, 22)}<b>${esc(teamName(rid))}</b><span class="verdict ${st.mode}">${st.mode === 'out' ? 'out of it' : st.mode}</span></div>
+      <div class="tb-meta" style="margin:2px 0 6px">${esc(st.text)}</div>
+      <div class="sw-ranks"><span>Value ${g(rankOf(rid, 'total'))} #${rankOf(rid, 'total')}</span><span>Now ${g(rankOf(rid, 'now'))} ${f1(p.now)}/day</span>
+        <span>Picks ${g(rankOf(rid, 'picks'))} #${rankOf(rid, 'picks')}</span><span>Age ${g(rankOf(rid, 'age', true))} ${f1(p.age)}</span></div>
+      ${SLOT_ORDER.map(ps => { const rk = posRk(rid, ps); return `<div class="bar-row ${isMine(rid) ? 'mine' : ''}"><span>${ps} ${g(rk)}</span>
+        <span class="bt"><i style="width:${(p.byPos[ps] / maxPos * 100).toFixed(1)}%"></i></span><span class="v">#${rk}/${n}</span></div>`; }).join('')}
+      <div class="sw-line">${strong.length ? `<span class="tx-add">Strong:</span> ${strong.join(', ')}` : ''}${strong.length && weak.length ? ' · ' : ''}${
+        weak.length ? `<span class="tx-drop">Thin:</span> ${weak.join(', ')}` : ''}${!strong.length && !weak.length ? 'Middle of the pack everywhere.' : ''}</div></div>`;
+  }).join('');
+  return `<details class="sugg" ${S.swOpen ? 'open' : ''} ontoggle="S.swOpen=this.open"><summary class="detail-title" style="cursor:pointer">Team strengths &amp; weaknesses</summary>
+    <div class="sw-grid">${body}</div>
+    <p class="note">Position bars are each team's player value at that position, ranked across the league. Now is the best six by points a
+      game; Age is value-weighted, youngest graded best.</p></details>`;
 }
 const VA_EXPLAIN = 'Package adjustment\n\nThe largest incoming asset keeps full value. Other assets get a smooth 0–20% discount based on their own quality: strong pieces keep nearly all their value, low-value throw-ins count less.';
 function tbCardHtml(pid, from, isSearch) {
@@ -2331,7 +2369,7 @@ function suggestionWhy(t) {
 function suggestionsHtml() {
   const me = S.me && S.me.rid;
   if (!me) return '';
-  const open = S.suggOpen != null ? S.suggOpen : !S.tb.assets.length;
+  const open = !!S.suggOpen;   // collapsed until opened
   const st = teamStatus(me);
   const plan = myPlan();
   let html = `<details class="sugg" ${open ? 'open' : ''} ontoggle="S.suggOpen=this.open"><summary class="detail-title" style="cursor:pointer">Trades worth offering</summary>
