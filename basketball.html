@@ -27,6 +27,8 @@
     VALUE              the trade value model's dials: age curve, how far last season counts,
                        how picks are priced. Explained where it is defined.
     LINEUP_MIN_GAIN    how many projected points a lineup change must be worth to be advised.
+    nbacontracts.json  real NBA contract years (commissioner only). Rebuilt from
+                       Basketball-Reference's contracts table; ask for a refresh after trades.
 -->
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap');
@@ -248,6 +250,16 @@ select.field { appearance:none; -webkit-appearance:none; }
 .tag.lock { background:rgba(255,255,255,.07); color:var(--muted); }
 .tag.hot { background:rgba(232,200,74,.14); color:var(--accent); }
 .pl .slot .tag { display:block; margin:3px 0 0; width:max-content; }
+.fa-link { display:block; margin-top:3px; font-family:'DM Mono', monospace; font-size:.56rem; color:var(--accent2); text-decoration:none; white-space:nowrap; }
+.fa-link i { display:block; font-style:normal; color:var(--muted); }
+.pc-contract .fa-link i { display:inline; }
+.fa-link.soon { color:var(--accent); }
+.fa-link.unk { color:var(--dim); }
+.pc-contract { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; font-size:.82rem; margin:-4px 0 10px; }
+.pc-contract .fa-link { display:inline; font-size:inherit; margin:0; }
+.pc-contract b { font-family:'DM Mono', monospace; }
+.pc-contract span { color:var(--muted); font-size:.74rem; }
+.pc-contract.soon b { color:var(--accent); }
 .days { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 0 10px; }
 .days::-webkit-scrollbar { display:none; }
 .day { flex:none; min-width:64px; text-align:center; padding:6px 8px; border-radius:9px; border:1px solid var(--border);
@@ -774,8 +786,56 @@ async function loadTrending() {
   return S.trending;
 }
 async function loadValuesAll() {
-  await Promise.all([loadSeason(), loadLast(), loadBio()]);
+  await Promise.all([loadSeason(), loadLast(), loadBio(), loadContracts()]);
   buildValues();
+}
+
+/* =========================================================================================
+   Contract years (commissioner only, as on the football page)
+   Sleeper has no contract data, so nbacontracts.json in the repo carries it: Basketball-
+   Reference's player contracts table boiled down to one line per player —
+     [summer he becomes a free agent, option on the deal's last year ('PO' player / 'TO'
+      team / ''), the summer he'd be free if that option is declined, this season's salary]
+   It joins on the name, accents and suffixes stripped. Restricted free agency and
+   qualifying offers aren't modelled; every year links to a search that settles it.
+   ========================================================================================= */
+const CONTRACTS_FILE = 'nbacontracts.json?v=2026-12-19';
+let _contracts = null, _contractsTried = false;
+async function loadContracts() {
+  if (_contracts || _contractsTried || !isAdmin()) return _contracts;
+  _contractsTried = true;
+  try { _contracts = await getJSON(CONTRACTS_FILE); } catch (e) { _contracts = null; }
+  return _contracts;
+}
+function nameKey(n) {
+  return String(n || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/[^a-z]/g, '');
+}
+function contractFor(pid) {
+  if (!isAdmin() || !_contracts || !_contracts.fa) return null;
+  const row = _contracts.fa[nameKey(pl(pid).name)];
+  return row ? { fa: row[0], opt: row[1], optFa: row[2], salary: row[3] } : null;
+}
+function faSearchUrl(pid) {
+  return 'https://www.google.com/search?q=' + encodeURIComponent(pl(pid).name + ' contract spotrac when does it expire');
+}
+// Under a roster row's slot label: "FA 28", with PO/TO when the last year is an option.
+function faSlotHtml(pid) {
+  if (!isAdmin() || !_contracts) return '';
+  const c = contractFor(pid);
+  return `<a class="fa-link ${c ? (c.fa <= Number(S.season) + 1 ? 'soon' : '') : 'unk'}" href="${faSearchUrl(pid)}" onclick="event.stopPropagation()"
+    title="${c ? 'Free agent in the summer of ' + c.fa + (c.opt ? ' (' + c.optFa + ' if the ' + (c.opt === 'PO' ? 'player' : 'team') + ' option is declined)' : '') : 'No contract on file'} — check ↗">FA ${
+    c ? String(c.fa).slice(2) : '?'}${c && c.opt ? '<i>' + c.opt + '</i>' : ''}</a>`;
+}
+function contractLineHtml(pid) {
+  if (!isAdmin() || !_contracts) return '';
+  const c = contractFor(pid);
+  const link = t => `<a class="fa-link" href="${faSearchUrl(pid)}">${t}</a>`;
+  if (!c) return `<div class="pc-contract">Free agent ${link('<b>?</b>')} <span>no contract on file · check ↗</span></div>`;
+  const soon = c.fa <= Number(S.season) + 1;
+  const opt = c.opt ? ` · ${c.opt === 'PO' ? 'player' : 'team'} option on ${c.optFa}-${String(c.fa).slice(2)}, so ${c.optFa} if declined` : '';
+  return `<div class="pc-contract ${soon ? 'soon' : ''}">Free agent ${link('<b>' + c.fa + '</b>')}
+    <span>${c.salary ? '$' + (c.salary / 1e6).toFixed(1) + 'M this season' : ''}${opt} · verify ↗</span></div>`;
 }
 
 /* =========================================================================================
@@ -1027,7 +1087,7 @@ function playerRow(pid, slot, opts) {
   const left = S.sched ? gamesLeft(pid) : 0;
   const right = opts.right != null ? opts.right
     : `${fmtV(valOf(pid))}<small>${a != null ? f1(a) + ' avg' : 'value'}</small>`;
-  return `<div class="pl ${opts.cls || ''}" ${opts.onclick ? `onclick="${opts.onclick}"` : ''}><span class="slot">${esc(slot || '')}${opts.tag || ''}</span>
+  return `<div class="pl ${opts.cls || ''}" ${opts.onclick ? `onclick="${opts.onclick}"` : ''}><span class="slot">${esc(slot || '')}${opts.tag || ''}${faSlotHtml(pid)}</span>
     <span class="nm">${opts.check != null ? `<span class="chk">${opts.check ? '✓' : ''}</span> ` : ''}${pLink(pid)}${injHtml(pid)}</span>
     <span class="val">${right}</span>
     <span class="info">${esc((pl(pid).fpos || []).join('/') || pl(pid).pos)} · ${esc(pl(pid).team || 'FA')}${
@@ -1884,6 +1944,7 @@ async function openPlayer(pid) {
       <div class="pc-bio"><span>${esc((p.fpos || []).join('/') || p.pos)}</span><span>${esc(p.team || 'Free agent (NBA)')}</span>${
         ageTxt(pid) ? `<span>${ageTxt(pid)}</span>` : ''}<span>${own ? 'on ' + tLink(own) : '<span style="color:var(--green)">free agent</span>'}</span></div></div>
       <button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    ${contractLineHtml(pid)}
     <div class="pc-kpis">
       <div class="kpi"><b>${fmtV(valOf(pid))}</b><span>value · #${(S.vals && S.vals.rank[pid]) || '–'}</span></div>
       <div class="kpi"><b>${a != null ? f1(a) : '–'}</b><span>pts / game</span></div>
