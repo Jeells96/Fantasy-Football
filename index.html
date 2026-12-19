@@ -8428,6 +8428,14 @@ function liveNamesFromDesc(desc) {
   return out;
 }
 
+// The same names, by role: who had the ball, and who it went to.
+function liveRolesFromDesc(desc) {
+  const t = String(desc || '').replace(/^TOUCHDOWN!\s*/i, '');
+  const lead = t.match(/^([A-Za-z.'\-\u00C0-\u024F ]+?)\s+-?\d+\s*Yd\b/);
+  const to = t.match(/\bto\s+([A-Za-z.'\-\u00C0-\u024F ]+?)\s*$/);
+  return { lead: lead ? lead[1].trim() : '', to: to ? to[1].trim() : '' };
+}
+
 async function liveFetchPlays() {
   const st = state.nflState || {};
   // The league's season, so the feed, the week's stat lines and the matchups it is read
@@ -8559,6 +8567,38 @@ function liveIngestPlays(fetched) {
       const dline = defStatLine(dst);
       if (dpts || dline) {
         players.push({ pid: dstPid, pts: dpts, line: dline, stats: dst, owner: ownerOfPlayer(dstPid) });
+      }
+    }
+
+    /* During a live game Sleeper can attach stat rows for some of a play's players and not
+       yet the others: a completion arrives with the passer's row and no receiver's, so the
+       card showed Darnold's +0.48 and nothing for Smith-Njigba's catch. The rows do fill in
+       — every receiver row was present across a finished week's 645 completions — but
+       minutes later. Until then, anyone the description names who has no row of their own
+       is credited with what the description says they did: a catch for those yards, a
+       carry, or a completion, with the touchdown if it scored. The play is rebuilt on every
+       fetch, so Sleeper's own row replaces this the moment it arrives. A play with no rows
+       at all is left to the overturned-play handling below — nothing was earned there. */
+    // Whether Sleeper attached ANY row for an offensive player — read off the raw rows, since
+    // a row worth nothing (the passer on a 0-yard completion) has already been dropped above.
+    const hadRows = (p.play_stats || []).some(ps => {
+      const pl = state.players[String(ps.player_id || '')];
+      return pl && ['QB','RB','WR','TE'].indexOf(pl.position) !== -1;
+    });
+    if (fantasyPlay && hadRows && (isCatch || isRush) && authYd != null) {
+      const roles = liveRolesFromDesc(desc);
+      const td = /^TOUCHDOWN/i.test(desc) ? 1 : 0;
+      const fill = (name, stats) => {
+        const pid = name && liveNamePid(name, md.team);
+        if (!pid || players.some(x => x.pid === pid)) return;
+        const pts = livePlayPoints(stats);
+        players.push({ pid: pid, pts: pts, line: liveStatLine(stats), stats: stats, owner: ownerOfPlayer(pid), filled: true });
+      };
+      if (isCatch) {
+        fill(roles.lead, { pass_att: 1, pass_cmp: 1, pass_yd: authYd, pass_td: td });
+        fill(roles.to, { rec: 1, rec_tgt: 1, rec_yd: authYd, rec_td: td });
+      } else {
+        fill(roles.lead, { rush_att: 1, rush_yd: authYd, rush_td: td });
       }
     }
 
