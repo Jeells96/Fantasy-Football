@@ -14,6 +14,7 @@ rules_version = '2';
 
   Collections:
     leagueNotes   - the league notes board (created, edited, reordered, deleted in-app)
+    bballNotes    - the basketball league's notes board (basketball.html), same shape
     tradeGrades   - a frozen grade snapshot per trade, keyed by Sleeper trade id
     leagueConfig  - one document, "main": per-team name overrides, release counters,
                     and which teams have been claimed by a device
@@ -56,6 +57,25 @@ service cloud.firestore {
                     && (!('order' in request.resource.data)
                         || request.resource.data.order is number);
 
+      allow delete: if true;
+    }
+
+    // ---- basketball league notes (basketball.html) ---------------------------
+
+    match /bballNotes/{noteId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(
+                         ['header', 'description', 'order', 'createdAt', 'updatedAt'])
+                    && isStr(request.resource.data.header, 200)
+                    && isStr(request.resource.data.description, 20000)
+                    && request.resource.data.order is number;
+      allow update: if request.resource.data.keys().size() <= 12
+                    && (!('header' in request.resource.data)
+                        || isStr(request.resource.data.header, 200))
+                    && (!('description' in request.resource.data)
+                        || isStr(request.resource.data.description, 20000))
+                    && (!('order' in request.resource.data)
+                        || request.resource.data.order is number);
       allow delete: if true;
     }
 

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Fantasy Basketball</title>
-<meta name="description" content="Basketball league — matchups, standings and rosters.">
+<meta name="description" content="Basketball dynasty league hub — draft board, trade builder, rosters, matchups and notes.">
 <meta name="theme-color" content="#0a0d12">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,38 +15,34 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!--
-  The basketball league's page. It stands on its own: everything it needs is in this file,
-  and it shares nothing with the football page but the look and one stored value — who this
-  device said it was over there (see "who is this" below).
+  The basketball league's page. It stands on its own: everything it needs is in this file.
+  It shares only the look, the notes passcode and the Firebase project with the football
+  page, plus one stored value — who this device said it was over there (see "who is this").
 
-  Quick edits:
+  Quick edits (all near the top of the script):
     LEAGUE_ID          the Sleeper league. A new season's league needs the new id here.
     REAL_NAMES         Sleeper user id -> the name shown. Anyone missing shows their Sleeper name.
-    ADMIN_USER_ID      the commissioner, who alone sees the Lineup view.
+    ADMIN_USER_ID      the commissioner, who alone sees Lineup and the trade lineup impact.
+    NOTE_PASSCODE      the passcode to add or edit league notes.
+    VALUE              the trade value model's dials: age curve, how far last season counts,
+                       how picks are priced. Explained where it is defined.
     LINEUP_MIN_GAIN    how many projected points a lineup change must be worth to be advised.
 -->
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap');
 
 :root {
-  --bg:#0a0d12;
-  --surface:#111520;
-  --card:#161c2a;
-  --border:#1e2740;
-  --accent:#e8c84a;
-  --accent2:#4a9de8;
-  --text:#e8eaf0;
-  --muted:#5a6280;
-  --dim:#49506a;
-  --danger:#e84a6a;
-  --green:#4ae8a0;
+  --bg:#0a0d12; --surface:#111520; --card:#161c2a; --border:#1e2740;
+  --accent:#e8c84a; --accent2:#4a9de8; --text:#e8eaf0; --muted:#5a6280; --dim:#49506a;
+  --danger:#e84a6a; --green:#4ae8a0;
 }
 * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
 html { -webkit-text-size-adjust:100%; background:var(--bg); }
 body { background:var(--bg); color:var(--text); font-family:'DM Sans', sans-serif; min-height:100vh;
   line-height:1.5; overscroll-behavior-y:none; -webkit-font-smoothing:antialiased;
-  padding-bottom:calc(24px + env(safe-area-inset-bottom)); }
-button { font:inherit; color:inherit; }
+  padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
+body.modal-open { overflow:hidden; }
+button, input, select, textarea { font:inherit; color:inherit; }
 
 /* ---------- header ---------- */
 .header { position:sticky; top:0; z-index:100; background:rgba(10,13,18,.94);
@@ -72,6 +68,20 @@ button { font:inherit; color:inherit; }
   color:var(--muted); font-family:'DM Mono', monospace; font-size:.72rem; letter-spacing:1px;
   text-transform:uppercase; padding:9px 13px; cursor:pointer; }
 .seg-btn.active { background:var(--accent); color:#000; font-weight:600; }
+.seg-row { display:flex; gap:3px; padding:3px; background:rgba(0,0,0,.25); border:1px solid var(--border);
+  border-radius:10px; margin:0 0 10px; overflow-x:auto; scrollbar-width:none; }
+.seg-row::-webkit-scrollbar { display:none; }
+.seg-row .seg-btn { padding:7px 11px; font-size:.64rem; }
+
+/* ---------- bottom bar ---------- */
+.bottom-nav { position:fixed; left:0; right:0; bottom:0; z-index:300; display:flex; align-items:stretch;
+  background:rgba(12,16,24,.93); -webkit-backdrop-filter:saturate(180%) blur(18px); backdrop-filter:saturate(180%) blur(18px);
+  border-top:1px solid var(--border); padding-bottom:env(safe-area-inset-bottom); }
+.nav-btn { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:9px 0 8px;
+  background:none; border:none; color:var(--muted); cursor:pointer; font-family:'DM Mono', monospace;
+  font-size:.6rem; letter-spacing:1.2px; text-transform:uppercase; }
+.nav-btn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.nav-btn.active { color:var(--accent); }
 
 .content { max-width:720px; margin:0 auto; padding:12px 16px 0; }
 
@@ -88,11 +98,45 @@ button { font:inherit; color:inherit; }
   color:var(--muted); margin:18px 2px 7px; display:flex; align-items:baseline; gap:8px; }
 .sec:first-child { margin-top:4px; }
 .sec .n { color:var(--dim); }
+.sec .r { margin-left:auto; letter-spacing:.4px; text-transform:none; }
 .note { color:var(--muted); font-size:.74rem; margin:10px 2px 0; line-height:1.45; }
 .avatar { border-radius:50%; flex:none; object-fit:cover; background:var(--border); }
 .avatar-fallback { display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; font-weight:600; color:var(--muted); }
 .mine-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--accent); margin-left:6px; vertical-align:middle; }
 .num { font-family:'DM Mono', monospace; font-variant-numeric:tabular-nums; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px; }
+.plink { cursor:pointer; text-decoration:underline; text-decoration-color:rgba(255,255,255,.18); text-underline-offset:3px; }
+.tlink { cursor:pointer; }
+.btn { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:9px; padding:8px 12px;
+  cursor:pointer; font-size:.8rem; }
+.btn.primary { background:var(--accent); color:#000; border-color:var(--accent); font-weight:600; }
+.btn.danger { color:var(--danger); border-color:rgba(232,74,106,.45); }
+.btn:disabled { opacity:.4; cursor:default; }
+.chips { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 0 10px; }
+.chips::-webkit-scrollbar { display:none; }
+.chip { flex:none; padding:6px 11px; border-radius:999px; border:1px solid var(--border); background:rgba(255,255,255,.03);
+  font-size:.74rem; cursor:pointer; white-space:nowrap; color:var(--muted); }
+.chip.active { border-color:var(--accent); color:var(--accent); background:rgba(232,200,74,.08); }
+.field { width:100%; background:rgba(0,0,0,.3); border:1px solid var(--border); border-radius:9px; padding:9px 11px; font-size:.9rem; }
+select.field { appearance:none; -webkit-appearance:none; }
+.inj { display:inline-block; font-size:.56rem; font-weight:700; letter-spacing:.5px; text-transform:uppercase; padding:0 4px;
+  border-radius:4px; margin-left:6px; vertical-align:2px; color:var(--danger); border:1px solid rgba(232,74,106,.5); }
+.inj.dtd { color:var(--accent); border-color:rgba(232,200,74,.5); }
+.val-b { font-family:'DM Mono', monospace; font-variant-numeric:tabular-nums; }
+
+/* ---------- toasts & dialogs ---------- */
+#toastHost { position:fixed; left:0; right:0; bottom:calc(90px + env(safe-area-inset-bottom)); z-index:900;
+  display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+.toast { background:#1b2236; border:1px solid var(--border); border-radius:10px; padding:9px 14px; font-size:.84rem;
+  box-shadow:0 6px 18px rgba(0,0,0,.4); }
+.toast.ok { border-color:rgba(74,232,160,.5); } .toast.err { border-color:rgba(232,74,106,.6); }
+.modal-back { position:fixed; inset:0; z-index:500; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; justify-content:center; }
+.modal { width:100%; max-width:720px; max-height:92vh; overflow:auto; background:var(--surface); border:1px solid var(--border);
+  border-radius:16px 16px 0 0; padding:16px 16px calc(20px + env(safe-area-inset-bottom)); }
+.modal-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:10px; }
+.modal-head h2 { font-size:1.15rem; line-height:1.25; }
+.modal-head .x { margin-left:auto; flex:none; background:rgba(255,255,255,.06); border:none; border-radius:50%; width:32px; height:32px;
+  cursor:pointer; font-size:1.1rem; color:var(--muted); }
 
 /* ---------- who is this ---------- */
 .who-wrap { padding:22px 0; }
@@ -118,6 +162,9 @@ button { font:inherit; color:inherit; }
 .wk-nav button:disabled { opacity:.3; cursor:default; }
 .wk-nav .wk-label { font-family:'DM Mono', monospace; font-size:.74rem; letter-spacing:1.4px; text-transform:uppercase; text-align:center; }
 .wk-nav .wk-label small { display:block; color:var(--muted); font-size:.62rem; letter-spacing:.8px; text-transform:none; }
+.live-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--green); margin-right:5px;
+  vertical-align:1px; animation:pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity:.25; } }
 .mu { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:10px; overflow:hidden; }
 .mu.mine { border-color:rgba(232,200,74,.45); }
 .mu-head { width:100%; display:block; background:none; border:none; padding:10px 12px; cursor:pointer; text-align:left; }
@@ -140,25 +187,31 @@ button { font:inherit; color:inherit; }
 .mu-pl .p { font-family:'DM Mono', monospace; font-variant-numeric:tabular-nums; }
 .mu-pl .g { grid-column:1 / span 2; font-size:.64rem; color:var(--muted); }
 .mu-pl.st .n { font-weight:600; }
+.bracket { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.br-m { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 10px; font-size:.82rem; }
+.br-m h5 { font-family:'DM Mono', monospace; font-size:.58rem; letter-spacing:1px; text-transform:uppercase; color:var(--muted); font-weight:400; margin-bottom:4px; }
+.br-t { display:flex; align-items:center; gap:7px; padding:2px 0; }
+.br-t.w { color:var(--green); font-weight:600; } .br-t.l { color:var(--muted); }
 
-/* ---------- standings ---------- */
+/* ---------- tables ---------- */
 .tbl { width:100%; border-collapse:collapse; font-size:.82rem; }
 .tbl th { font-family:'DM Mono', monospace; font-size:.6rem; letter-spacing:1px; text-transform:uppercase; color:var(--muted);
   font-weight:400; text-align:right; padding:6px 5px; border-bottom:1px solid var(--border); white-space:nowrap; }
-.tbl th:nth-child(2) { text-align:left; }
+.tbl th.l, .tbl td.l { text-align:left; }
 .tbl td { padding:9px 5px; text-align:right; border-bottom:1px solid rgba(30,39,64,.55); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.tbl td:first-child { color:var(--muted); font-family:'DM Mono', monospace; font-size:.72rem; width:18px; }
+.tbl td.rk { color:var(--muted); font-family:'DM Mono', monospace; font-size:.72rem; width:18px; }
 .tbl td.tm { text-align:left; white-space:normal; }
 .tbl td.tm .t { display:flex; align-items:center; gap:8px; font-weight:600; }
 .tbl td.tm small { display:block; color:var(--muted); font-weight:400; font-size:.68rem; margin-left:30px; }
 .tbl tr.mine td.tm .t { color:var(--accent); }
 .tbl tr.cut td { border-bottom:1px dashed rgba(232,200,74,.5); }
+.tbl-wrap { overflow-x:auto; }
 .streak.w { color:var(--green); } .streak.l { color:var(--danger); }
 .form { display:flex; gap:2px; margin:3px 0 0 30px; }
 .form i { width:7px; height:7px; border-radius:2px; background:var(--danger); opacity:.75; }
 .form i.w { background:var(--green); }
 
-/* ---------- teams ---------- */
+/* ---------- rosters & player rows ---------- */
 .team { background:var(--card); border:1px solid var(--border); border-radius:12px; margin-bottom:8px; }
 .team.mine { border-color:rgba(232,200,74,.45); }
 .team > summary { list-style:none; display:flex; align-items:center; gap:10px; padding:11px 12px; cursor:pointer; }
@@ -177,11 +230,12 @@ button { font:inherit; color:inherit; }
 .pl .info { grid-column:2; font-size:.68rem; color:var(--muted); }
 .pl .val { grid-row:span 2; text-align:right; font-family:'DM Mono', monospace; font-variant-numeric:tabular-nums; font-size:.92rem; }
 .pl .val small { display:block; font-size:.58rem; color:var(--muted); letter-spacing:.4px; }
-.inj { display:inline-block; font-size:.56rem; font-weight:700; letter-spacing:.5px; text-transform:uppercase; padding:0 4px;
-  border-radius:4px; margin-left:6px; vertical-align:2px; color:var(--danger); border:1px solid rgba(232,74,106,.5); }
-.inj.dtd { color:var(--accent); border-color:rgba(232,200,74,.5); }
+.pl.sel { background:rgba(232,200,74,.08); }
+.pl.tap { cursor:pointer; }
+.pl .chk { width:18px; height:18px; border-radius:5px; border:1px solid var(--border); display:inline-flex; align-items:center; justify-content:center; font-size:.7rem; }
+.pl.sel .chk { background:var(--accent); border-color:var(--accent); color:#000; }
 
-/* ---------- lineup (commissioner only) ---------- */
+/* ---------- lineup ---------- */
 .lu-verdict { border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin:2px 0 8px; font-size:.88rem; }
 .lu-verdict.ok { border-color:rgba(74,232,160,.35); color:var(--green); }
 .lu-verdict.change { border-color:rgba(232,200,74,.4); }
@@ -192,6 +246,7 @@ button { font:inherit; color:inherit; }
 .tag.start { background:rgba(74,232,160,.16); color:var(--green); }
 .tag.sit { background:rgba(232,74,106,.16); color:var(--danger); }
 .tag.lock { background:rgba(255,255,255,.07); color:var(--muted); }
+.tag.hot { background:rgba(232,200,74,.14); color:var(--accent); }
 .pl .slot .tag { display:block; margin:3px 0 0; width:max-content; }
 .days { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 0 10px; }
 .days::-webkit-scrollbar { display:none; }
@@ -202,6 +257,83 @@ button { font:inherit; color:inherit; }
 .day.active { border-color:var(--accent); background:rgba(232,200,74,.1); }
 .day.active b { color:var(--accent); }
 .day.past { opacity:.45; }
+
+/* ---------- draft ---------- */
+.dp-grid { display:grid; grid-template-columns:repeat(var(--cols), minmax(56px, 1fr)); gap:4px; }
+.dp { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:5px 5px; font-size:.68rem; min-height:54px; min-width:0; }
+.dp.mine { border-color:rgba(232,200,74,.5); }
+.dp.moved { background:rgba(74,157,232,.08); }
+.dp .no { font-family:'DM Mono', monospace; font-size:.6rem; color:var(--muted); }
+.dp .who { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dp .via { font-size:.62rem; color:var(--accent2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dp .pv { font-size:.6rem; color:var(--muted); font-family:'DM Mono', monospace; }
+.dp-scroll { overflow-x:auto; padding-bottom:4px; }
+.dh { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:0 8px; padding:7px 0; border-bottom:1px solid rgba(30,39,64,.55); align-items:center; }
+.dh .no { font-family:'DM Mono', monospace; font-size:.7rem; color:var(--muted); }
+.dh .nm { font-size:.88rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dh .by { grid-column:2; font-size:.68rem; color:var(--muted); }
+.dh .v { grid-row:span 2; text-align:right; font-family:'DM Mono', monospace; font-size:.82rem; }
+.dh .v small { display:block; font-size:.58rem; color:var(--muted); }
+
+/* ---------- trades ---------- */
+.tr-sides { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.tr-side { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px; min-width:0; }
+.tr-side h4 { font-size:.8rem; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+.tr-side .tot { font-family:'DM Mono', monospace; font-size:1.25rem; }
+.tr-side .tot small { font-size:.6rem; color:var(--muted); display:block; letter-spacing:.4px; }
+.tr-asset { display:flex; align-items:center; gap:6px; font-size:.78rem; padding:4px 0; border-bottom:1px solid rgba(30,39,64,.55); }
+.tr-asset .n { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tr-asset .x { background:none; border:none; color:var(--muted); cursor:pointer; padding:0 2px; }
+.tr-bar { height:8px; border-radius:6px; background:var(--border); overflow:hidden; display:flex; margin:10px 0 6px; }
+.tr-bar i { display:block; height:100%; }
+.tr-verdict { font-size:.9rem; margin:4px 0 2px; }
+.tr-verdict b { color:var(--accent); }
+.tr-impact { font-size:.8rem; margin-top:8px; }
+.tr-impact .up { color:var(--green); } .tr-impact .down { color:var(--danger); }
+.tx { padding:10px 12px; }
+.tx-head { display:flex; align-items:baseline; gap:8px; font-size:.72rem; color:var(--muted); margin-bottom:4px; }
+.tx-head b { color:var(--text); font-size:.82rem; }
+.tx-line { font-size:.84rem; padding:2px 0; }
+.tx-line .add { color:var(--green); font-weight:700; margin-right:6px; font-size:.7rem; }
+.tx-line .drop { color:var(--danger); font-weight:700; margin-right:6px; font-size:.7rem; }
+
+/* ---------- player card ---------- */
+.pc-bio { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.78rem; color:var(--muted); margin:-4px 0 10px; }
+.pc-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-bottom:10px; }
+.kpi { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 6px; text-align:center; }
+.kpi b { display:block; font-family:'DM Mono', monospace; font-size:1.05rem; }
+.kpi span { font-size:.6rem; color:var(--muted); letter-spacing:.6px; text-transform:uppercase; }
+.gl { width:100%; border-collapse:collapse; font-size:.76rem; }
+.gl th { font-family:'DM Mono', monospace; font-size:.56rem; letter-spacing:.8px; color:var(--muted); font-weight:400; text-align:right; padding:4px 3px; border-bottom:1px solid var(--border); }
+.gl th:first-child, .gl td:first-child, .gl th:nth-child(2), .gl td:nth-child(2) { text-align:left; }
+.gl td { padding:5px 3px; text-align:right; border-bottom:1px solid rgba(30,39,64,.55); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.gl td.fp { font-family:'DM Mono', monospace; color:var(--text); font-weight:600; }
+.news { border-bottom:1px solid rgba(30,39,64,.55); padding:8px 0; font-size:.82rem; }
+.news .t { font-weight:600; }
+.news .a { color:var(--muted); font-size:.76rem; margin-top:3px; }
+.news .w { color:var(--dim); font-size:.66rem; margin-top:3px; }
+
+/* ---------- reports ---------- */
+.bar-row { display:grid; grid-template-columns:84px minmax(0,1fr) 52px; gap:8px; align-items:center; font-size:.78rem; padding:3px 0; }
+.bar-row .b { height:9px; border-radius:5px; background:var(--border); overflow:hidden; }
+.bar-row .b i { display:block; height:100%; background:var(--accent2); }
+.bar-row.mine .b i { background:var(--accent); }
+.bar-row .v { text-align:right; font-family:'DM Mono', monospace; color:var(--muted); }
+.grade { display:inline-block; min-width:26px; text-align:center; font-family:'DM Mono', monospace; font-weight:700; font-size:.74rem;
+  padding:1px 5px; border-radius:5px; }
+.grade.a { color:var(--green); background:rgba(74,232,160,.12); }
+.grade.b { color:var(--accent2); background:rgba(74,157,232,.12); }
+.grade.c { color:var(--accent); background:rgba(232,200,74,.12); }
+.grade.d { color:var(--danger); background:rgba(232,74,106,.12); }
+
+/* ---------- notes ---------- */
+.note-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px; }
+.note-card h3 { font-size:1rem; margin-bottom:4px; }
+.note-card .d { white-space:pre-wrap; font-size:.86rem; color:#c9cede; }
+.note-card .acts { display:flex; gap:6px; margin-top:10px; }
+.note-form { display:none; flex-direction:column; gap:8px; margin-bottom:12px; }
+.note-form.active { display:flex; }
+textarea.field { min-height:120px; resize:vertical; }
 </style>
 </head>
 <body>
@@ -222,6 +354,11 @@ button { font:inherit; color:inherit; }
   <div class="status"><div class="spinner"></div><p>Loading the league…</p></div>
 </div>
 
+<nav class="bottom-nav" id="bottomNav" aria-label="Primary"></nav>
+<div id="modalRoot"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
 <script>
 /* =========================================================================================
    Settings
@@ -230,6 +367,10 @@ const LEAGUE_ID = '1414732825181081600';
 const API = 'https://api.sleeper.app/v1';
 const STATS = 'https://api.sleeper.app';
 const ADMIN_USER_ID = '1039993023658221568';   // Jaren (JarenE)
+const NOTE_PASSCODE = '2325';
+const NOTES_COLLECTION = 'bballNotes';
+const LINEUP_MIN_GAIN = 1;
+const SLOT_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
 
 // Shown names, by Sleeper user id — the same people as the football league, where they
 // overlap. A member of this league who isn't in the football one shows their Sleeper name.
@@ -244,25 +385,61 @@ const REAL_NAMES = {
   '1184203934121218048': 'Ross'
 };
 
-const SLOT_ORDER = ['PG', 'SG', 'SF', 'PF', 'C'];
-const LINEUP_MIN_GAIN = 1;
+/* The trade value model. There is no published dynasty value for basketball the way there
+   is for football, so it is built here from what Sleeper has:
+     1. Production: fantasy points a game in this league's scoring, this season and last.
+        Last season's games count for LAST_SEASON_WEIGHT of this season's, and PRIOR_GAMES
+        games at replacement level are mixed in so a hot week from a bench player doesn't
+        read as a star.
+     2. Over replacement: points a game above the REPLACEMENT_RANK-th best player — roughly
+        the best one left on waivers in a league this size. Below it is worth next to nothing.
+     3. Stars are scarce: that margin is raised to STAR_POWER, so one 50-a-game player is
+        worth more than two 35s.
+     4. Age, for a dynasty league: AGE_CURVE multiplies by age, peaking young.
+   Scaled so the best player is 10,000. Draft picks are priced as the player a pick of that
+   slot would usually turn into (see pickValue). */
+const VALUE = {
+  LAST_SEASON_WEIGHT: 0.5,
+  PRIOR_GAMES: 6,
+  REPLACEMENT_RANK: 120,
+  STAR_POWER: 1.3,
+  AGE_CURVE: { 19:1.25, 20:1.22, 21:1.18, 22:1.14, 23:1.1, 24:1.06, 25:1.03, 26:1.0, 27:0.97,
+               28:0.93, 29:0.89, 30:0.84, 31:0.79, 32:0.73, 33:0.66, 34:0.58, 35:0.5 },
+  // Each pick slot (1 = first overall) is priced as the player ranked PICK_RANK_START +
+  // PICK_RANK_STEP * slot in the league, times PICK_DISCOUNT; each year further out takes
+  // FUTURE_YEAR_DISCOUNT off again. A pick whose slot isn't known yet sits mid-round.
+  PICK_RANK_START: 10, PICK_RANK_STEP: 4, PICK_DISCOUNT: 0.85, FUTURE_YEAR_DISCOUNT: 0.9,
+  // How much each further piece in a package counts, so quantity doesn't beat quality.
+  PACKAGE_WEIGHTS: [1, 0.85, 0.7, 0.58, 0.48, 0.4, 0.34, 0.3]
+};
+
+firebase.initializeApp({
+  apiKey: "AIzaSyB5FkmXaE_lgjZlowSBYN6NyLsiZV7FnyE",
+  authDomain: "fantasy-football-f9b7a.firebaseapp.com",
+  projectId: "fantasy-football-f9b7a",
+  storageBucket: "fantasy-football-f9b7a.firebasestorage.app",
+  messagingSenderId: "522378837469",
+  appId: "1:522378837469:web:ae6c00679bb62246b3ca34"
+});
+const db = firebase.firestore();
 
 /* =========================================================================================
    State and small helpers
    ========================================================================================= */
 const S = {
-  view: 'matchups',
+  tab: 'league', sub: { draft: 'board', trades: 'build', teams: 'myteam', league: 'matchups' },
   week: 0, curWeek: 0, season: '',
-  league: null, users: [], rosters: [],
-  userById: {}, rosterById: {},
-  players: {},            // pid -> { name, pos, fpos, team, inj, gp, fp }  (season)
-  weeks: {},              // week -> { pid: [{date, fp}] }
-  sched: null,            // week -> [{date, home, away, status}]
-  proj: {},               // week -> { pid: { date: fp } }
-  matchups: {},           // week -> [rows]
-  open: {},               // ui: which matchup / team cards are open
-  me: null,
-  luDay: ''
+  league: null, users: [], rosters: [], userById: {}, rosterById: {}, ownerOfPlayer: {},
+  players: {},            // pid -> { name, pos, fpos, team, inj, gp, fp }   this season
+  last: {},               // pid -> [gp, fp]                                    last season
+  bio: {},                // pid -> [birth_date, years_exp]
+  vals: null,             // { byPid, rank, posRank, fpg, order }
+  weeks: {}, sched: null, proj: {}, matchups: {},
+  tx: null, drafts: null, draftPicks: {}, traded: null, bracket: null, trending: null,
+  notes: null, notesUnlocked: false, editingNote: null,
+  open: {}, me: null, luDay: '', myView: 'roster', myTeam: '', rptTeam: '',
+  draftSeason: '', histTeam: '', plQ: '', plPos: 'ALL', plAvail: 'all', plSort: 'value', plN: 60,
+  trade: { a: '', b: '', items: {} }, actTeam: '', liveTimer: null
 };
 
 const $ = id => document.getElementById(id);
@@ -276,18 +453,27 @@ const store = {
   getJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
   setJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-async function getJSON(url) {
-  const r = await fetch(url);
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
   if (!r.ok) throw new Error(r.status + ' from ' + url.replace(/^https:\/\//, '').split('?')[0]);
   return r.json();
 }
-// A cached fetch: kept for `ttl` minutes in this browser, compacted by `shape` first.
+// A fetch kept for `ttl` minutes in this browser, already boiled down by `load`.
 async function cached(key, ttlMin, load) {
   const hit = store.getJSON(key);
   if (hit && hit.at && Date.now() - hit.at < ttlMin * 60000) return hit.v;
   const v = await load();
   store.setJSON(key, { at: Date.now(), v: v });
   return v;
+}
+function toast(msg, kind) {
+  let host = $('toastHost');
+  if (!host) { host = document.createElement('div'); host.id = 'toastHost'; document.body.appendChild(host); }
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
 }
 
 // The game day in the US, which is how the NBA dates its games.
@@ -299,12 +485,23 @@ function dayLabel(d, long) {
   return dt.toLocaleDateString('en-US', long ? { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }
                                              : { weekday: 'short', timeZone: 'UTC' });
 }
+function shortDate(d) {
+  return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 60) return m + 'm ago';
+  const h = Math.round(m / 60);
+  if (h < 36) return h + 'h ago';
+  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
 const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
 const f2 = x => (Math.round(x * 100) / 100).toFixed(2).replace(/\.?0+$/, '') || '0';
+const fmtV = v => Math.round(v || 0).toLocaleString('en-US');
 
 /* =========================================================================================
-   League scoring. Sleeper's stat keys times the league's values — checked against the
-   points Sleeper itself gives each game.
+   League scoring: Sleeper's stat keys times the league's values — checked against the
+   points Sleeper gives each game.
    ========================================================================================= */
 function fpts(stats) {
   const sc = (S.league && S.league.scoring_settings) || {};
@@ -332,18 +529,20 @@ function avatar(rid, size) {
   if (u && u.avatar) return `<img class="avatar" style="width:${size}px;height:${size}px" src="https://sleepercdn.com/avatars/thumbs/${esc(u.avatar)}" alt="" onerror="this.style.visibility='hidden'">`;
   return `<span class="avatar avatar-fallback" style="width:${size}px;height:${size}px">${esc(teamName(rid).charAt(0).toUpperCase())}</span>`;
 }
+function tLink(rid) { return `<span class="tlink" onclick="event.stopPropagation();openTeam('${rid}')">${esc(teamName(rid))}</span>`; }
 function record(rid) {
   const s = (S.rosterById[String(rid)] || {}).settings || {};
   return (s.wins || 0) + '-' + (s.losses || 0) + (s.ties ? '-' + s.ties : '');
 }
 function isMine(rid) { return !!(S.me && S.me.rid && String(S.me.rid) === String(rid)); }
+function rosterIds() { return S.rosters.map(r => String(r.roster_id)); }
 
 /* =========================================================================================
    Who is this. The football page passes on the Sleeper account of whoever this device
-   said it was there (ff.whoUser). Anyone who is in both leagues is matched by it and never
-   asked. Anyone else picks a team from this league that has no football member, or says
-   they aren't in it. A football member's team can't be picked by hand, so the commissioner
-   view can only be reached by the commissioner's own football identity.
+   said it was there (ff.whoUser). Anyone in both leagues is matched by it and never asked.
+   Anyone else picks a team from this league that has no football member, or says they
+   aren't in it. A football member's team can't be picked by hand, so the commissioner's
+   views can only be reached through the commissioner's own football identity.
    ========================================================================================= */
 const BB_WHO_KEY = 'bb.who';
 function resolveMe() {
@@ -366,6 +565,7 @@ function pickable() {
 }
 function askWho() {
   $('subnav').innerHTML = '';
+  $('bottomNav').innerHTML = '';
   const fu = store.get('ff.whoUser');
   const rows = pickable().map(rid => `<button class="who-row" onclick="pickWho('${rid}')">
       ${avatar(rid, 26)}<span>${esc(teamName(rid))}</span>${teamSub(rid) ? `<small>${esc(teamSub(rid))}</small>` : ''}</button>`).join('');
@@ -392,6 +592,8 @@ function whoBarHtml() {
   return `<div class="who-bar">${avatar(S.me.rid, 18)}<span>You're <b>${esc(teamName(S.me.rid))}</b></span>${
     S.me.auto ? '' : ` · <button class="linkish" onclick="changeWho()">Not you?</button>`}</div>`;
 }
+// The team a view opens on: yours, or the league leader for a visitor.
+function defaultTeam() { return (S.me && S.me.rid) || standingsOrder()[0] || rosterIds()[0]; }
 
 /* =========================================================================================
    Data
@@ -403,67 +605,102 @@ async function loadCore() {
   S.league = league; S.users = users || []; S.rosters = rosters || [];
   S.userById = Object.fromEntries(S.users.map(u => [String(u.user_id), u]));
   S.rosterById = Object.fromEntries(S.rosters.map(r => [String(r.roster_id), r]));
+  S.ownerOfPlayer = {};
+  S.rosters.forEach(r => (r.players || []).forEach(p => S.ownerOfPlayer[p] = String(r.roster_id)));
   S.season = String(league.season || nba.season);
-  const last = lastWeek();
   const w = Number(nba.display_week || nba.week) || 1;
-  S.curWeek = Math.max(1, Math.min(w, last));
+  S.curWeek = Math.max(1, Math.min(w, lastWeek()));
   S.week = S.curWeek;
   $('leagueName').textContent = [league.name, S.season, (league.total_rosters || S.rosters.length) + ' teams'].join(' · ');
 }
-// The last matchup week: two playoff rounds after the regular season.
 function lastWeek() {
   const st = (S.league && S.league.settings) || {};
   return (Number(st.playoff_week_start) || 22) + 1;
 }
 
-// Season totals for every player — names, positions and fantasy points per game in one go.
+// Sleeper's stat lists carry a row per NBA team as well as per player; those aren't players.
+function isTeamRow(r) {
+  const p = r.player || {};
+  return p.position === 'TEAM' || /^TEAM_/.test(String(r.player_id));
+}
+// Season totals for every player — names, positions and fantasy points in one go.
 async function loadSeason() {
   if (Object.keys(S.players).length) return;
-  S.players = await cached(`bb.season.${S.season}`, 30, async () => {
+  S.players = await cached(`bb.season2.${S.season}`, 30, async () => {
     const rows = await getJSON(`${STATS}/stats/nba/${S.season}?season_type=regular`);
     const out = {};
     rows.forEach(r => {
       const p = r.player || {};
       const st = r.stats || {};
+      if (isTeamRow(r)) return;
       out[r.player_id] = {
         name: [p.first_name, p.last_name].filter(Boolean).join(' ') || ('Player ' + r.player_id),
         pos: p.position || '', fpos: p.fantasy_positions || (p.position ? [p.position] : []),
-        team: r.team || p.team || '', inj: p.injury_status || '',
-        gp: st.gp || 0, fp: Math.round(fpts(st) * 100) / 100
+        team: r.team || p.team || '', inj: p.injury_status || '', injNote: p.injury_body_part || '',
+        gp: st.gp || 0, fp: Math.round(fpts(st) * 100) / 100, min: st.min || 0,
+        line: [st.pts || 0, st.reb || 0, st.ast || 0, st.stl || 0, st.blk || 0, st.tpm || 0, st.to || 0, st.fgm || 0, st.fga || 0]
       };
     });
     return out;
   });
 }
+// Last season, for the value model: games and fantasy points.
+async function loadLast() {
+  if (Object.keys(S.last).length) return;
+  const prev = String(Number(S.season) - 1);
+  S.last = await cached(`bb.last2.${prev}`, 60 * 24 * 7, async () => {
+    const rows = await getJSON(`${STATS}/stats/nba/${prev}?season_type=regular`);
+    const out = {};
+    rows.forEach(r => { const st = r.stats || {}; if (st.gp && !isTeamRow(r)) out[r.player_id] = [st.gp, Math.round(fpts(st) * 10) / 10]; });
+    return out;
+  }).catch(() => ({}));
+}
+// Ages, from Sleeper's player list (big, so kept a day and boiled down to what's used).
+async function loadBio() {
+  if (Object.keys(S.bio).length) return;
+  S.bio = await cached('bb.bio', 60 * 24, async () => {
+    const all = await getJSON(`${API}/players/nba`);
+    const out = {};
+    Object.keys(all).forEach(id => {
+      const p = all[id];
+      if (p && (p.birth_date || p.years_exp != null)) out[id] = [p.birth_date || '', p.years_exp == null ? null : p.years_exp];
+    });
+    return out;
+  }).catch(() => ({}));
+}
 function pl(pid) {
-  return S.players[String(pid)] || { name: 'Player ' + pid, pos: '', fpos: [], team: '', inj: '', gp: 0, fp: 0 };
+  return S.players[String(pid)] || { name: 'Player ' + pid, pos: '', fpos: [], team: '', inj: '', gp: 0, fp: 0, line: [] };
 }
 function avgOf(pid) { const p = pl(pid); return p.gp ? p.fp / p.gp : null; }
+function ageOf(pid) {
+  const b = S.bio[String(pid)];
+  if (b && b[0]) return (Date.now() - new Date(b[0] + 'T00:00:00Z').getTime()) / (365.25 * 864e5);
+  if (b && b[1] != null) return 20 + b[1];
+  return null;
+}
 
 // Every game in a week, per player: date and fantasy points. A finished week never changes.
-async function loadWeek(w) {
-  if (S.weeks[w]) return S.weeks[w];
+async function loadWeek(w, fresh) {
+  if (S.weeks[w] && !fresh) return S.weeks[w];
   const done = w < S.curWeek;
   const load = async () => {
     const rows = await getJSON(`${STATS}/stats/nba/${S.season}/${w}?season_type=regular`);
     const out = {};
     rows.forEach(r => {
       if (!r.stats || !Object.keys(r.stats).length || !r.date) return;
-      (out[r.player_id] = out[r.player_id] || []).push({ date: r.date, fp: Math.round(fpts(r.stats) * 100) / 100 });
+      (out[r.player_id] = out[r.player_id] || []).push({ date: r.date, fp: Math.round(fpts(r.stats) * 100) / 100, opp: r.opponent || '' });
     });
     return out;
   };
   S.weeks[w] = done ? await cached(`bb.week.${S.season}.${w}`, 60 * 24 * 30, load) : await load();
   return S.weeks[w];
 }
-
-async function loadMatchups(w) {
-  if (S.matchups[w] && w !== S.curWeek) return S.matchups[w];
+async function loadMatchups(w, fresh) {
+  if (S.matchups[w] && !fresh && w !== S.curWeek) return S.matchups[w];
+  if (S.matchups[w] && !fresh) return S.matchups[w];
   S.matchups[w] = await getJSON(`${API}/league/${LEAGUE_ID}/matchups/${w}`) || [];
   return S.matchups[w];
 }
-
-// NBA schedule, by matchup week: which teams play on which day, and whether it's over.
 async function loadSchedule() {
   if (S.sched) return S.sched;
   S.sched = await cached(`bb.sched.${S.season}`, 10, async () => {
@@ -476,7 +713,6 @@ async function loadSchedule() {
   });
   return S.sched;
 }
-// team -> { date: status } for a week
 function teamDays(w) {
   const out = {};
   ((S.sched || {})[w] || []).forEach(g => {
@@ -484,10 +720,11 @@ function teamDays(w) {
   });
   return out;
 }
-function weekDates(w) {
-  return Array.from(new Set(((S.sched || {})[w] || []).map(g => g.date))).sort();
+function weekDates(w) { return Array.from(new Set(((S.sched || {})[w] || []).map(g => g.date))).sort(); }
+function liveNow() {
+  const t = todayET();
+  return ((S.sched || {})[S.curWeek] || []).some(g => g.date === t && g.status && g.status !== 'complete' && g.status !== 'pre_game');
 }
-
 async function loadProjections(w) {
   if (S.proj[w]) return S.proj[w];
   const rows = await getJSON(`${STATS}/projections/nba/${S.season}/${w}?season_type=regular`);
@@ -498,6 +735,191 @@ async function loadProjections(w) {
   });
   S.proj[w] = out;
   return out;
+}
+async function loadTransactions() {
+  if (S.tx) return S.tx;
+  const weeks = [];
+  for (let w = 1; w <= S.curWeek; w++) weeks.push(w);
+  const lists = await Promise.all(weeks.map(w => getJSON(`${API}/league/${LEAGUE_ID}/transactions/${w}`).catch(() => [])));
+  S.tx = [].concat(...lists).filter(t => t.status === 'complete')
+    .sort((a, b) => (b.status_updated || b.created) - (a.status_updated || a.created));
+  return S.tx;
+}
+async function loadDrafts() {
+  if (S.drafts) return S.drafts;
+  const [drafts, traded] = await Promise.all([
+    getJSON(`${API}/league/${LEAGUE_ID}/drafts`).catch(() => []),
+    getJSON(`${API}/league/${LEAGUE_ID}/traded_picks`).catch(() => [])]);
+  S.drafts = (drafts || []).sort((a, b) => Number(b.season) - Number(a.season) || (b.created || 0) - (a.created || 0));
+  S.traded = traded || [];
+  return S.drafts;
+}
+async function loadDraftPicks(id) {
+  if (S.draftPicks[id]) return S.draftPicks[id];
+  S.draftPicks[id] = await getJSON(`${API}/draft/${id}/picks`).catch(() => []);
+  return S.draftPicks[id];
+}
+async function loadBracket() {
+  if (S.bracket) return S.bracket;
+  const [w, l] = await Promise.all([
+    getJSON(`${API}/league/${LEAGUE_ID}/winners_bracket`).catch(() => []),
+    getJSON(`${API}/league/${LEAGUE_ID}/losers_bracket`).catch(() => [])]);
+  S.bracket = { winners: w || [], losers: l || [] };
+  return S.bracket;
+}
+async function loadTrending() {
+  if (S.trending) return S.trending;
+  const rows = await getJSON(`${API}/players/nba/trending/add?lookback_hours=24&limit=40`).catch(() => []);
+  S.trending = Object.fromEntries((rows || []).map(r => [String(r.player_id), r.count]));
+  return S.trending;
+}
+async function loadValuesAll() {
+  await Promise.all([loadSeason(), loadLast(), loadBio()]);
+  buildValues();
+}
+
+/* =========================================================================================
+   Values (see VALUE at the top for what each dial does)
+   ========================================================================================= */
+function ageMult(age) {
+  if (age == null) return 1;
+  const a = Math.floor(age);
+  const c = VALUE.AGE_CURVE;
+  if (a <= 19) return c[19];
+  if (a >= 35) return c[35];
+  return c[a];
+}
+function buildValues() {
+  if (S.vals) return S.vals;
+  const ids = new Set(Object.keys(S.players).concat(Object.keys(S.last)));
+  // Raw points a game, both seasons, before the prior — to find replacement level.
+  const raw = {};
+  ids.forEach(id => {
+    const p = S.players[id] || { gp: 0, fp: 0 };
+    const l = S.last[id] || [0, 0];
+    const g = p.gp + VALUE.LAST_SEASON_WEIGHT * l[0];
+    if (g >= 5) raw[id] = (p.fp + VALUE.LAST_SEASON_WEIGHT * l[1]) / g;
+  });
+  const sortedRaw = Object.values(raw).sort((a, b) => b - a);
+  const repl = sortedRaw[Math.min(VALUE.REPLACEMENT_RANK, sortedRaw.length - 1)] || 0;
+  const fpg = {}, score = {};
+  ids.forEach(id => {
+    const p = S.players[id] || { gp: 0, fp: 0 };
+    const l = S.last[id] || [0, 0];
+    const g = p.gp + VALUE.LAST_SEASON_WEIGHT * l[0] + VALUE.PRIOR_GAMES;
+    const f = (p.fp + VALUE.LAST_SEASON_WEIGHT * l[1] + VALUE.PRIOR_GAMES * repl) / g;
+    fpg[id] = f;
+    const over = Math.max(0, f - repl);
+    score[id] = Math.pow(over, VALUE.STAR_POWER) * ageMult(ageOf(id));
+  });
+  const top = Math.max(1, ...Object.values(score));
+  const byPid = {};
+  Object.keys(score).forEach(id => byPid[id] = score[id] / top * 10000);
+  const order = Object.keys(byPid).filter(id => byPid[id] > 0).sort((a, b) => byPid[b] - byPid[a]);
+  const rank = {}, posRank = {}, posN = {};
+  order.forEach((id, i) => {
+    rank[id] = i + 1;
+    const ps = pl(id).pos || '?';
+    posN[ps] = (posN[ps] || 0) + 1;
+    posRank[id] = ps + posN[ps];
+  });
+  S.vals = { byPid, rank, posRank, fpg, order, repl };
+  return S.vals;
+}
+function valOf(pid) { return (S.vals && S.vals.byPid[String(pid)]) || 0; }
+function valueAtRank(n) {
+  const o = (S.vals && S.vals.order) || [];
+  return o.length ? valOf(o[Math.min(o.length - 1, Math.max(0, Math.round(n) - 1))]) : 0;
+}
+
+/* ---------- draft picks ----------
+   A rookie draft has `draft_rounds` rounds of one pick per team. A pick is identified by
+   the season, the round and the team it originally belonged to; Sleeper lists only the
+   picks that have changed hands, so everything else still belongs to its original team. */
+function rookieRounds() { return Number((S.league.settings || {}).draft_rounds) || 3; }
+function futureSeasons() {
+  const s = Number(S.season);
+  // The next rookie draft is after this season; once it's been held, look a year further.
+  const held = (S.drafts || []).some(d => Number(d.season) === s + 1 && d.status === 'complete');
+  const first = held ? s + 2 : s + 1;
+  return [first, first + 1, first + 2].map(String);
+}
+function pickOwner(season, round, orig) {
+  const t = (S.traded || []).find(x => String(x.season) === String(season) && Number(x.round) === Number(round) &&
+                                       String(x.roster_id) === String(orig));
+  return t ? String(t.owner_id) : String(orig);
+}
+function pickKey(season, round, orig) { return `pk:${season}:${round}:${orig}`; }
+function parsePick(key) { const [, season, round, orig] = key.split(':'); return { season, round: Number(round), orig }; }
+
+/* The rookie draft order, worst first. Until the playoffs are decided every team is
+   ranked by points possible (Sleeper's best-lineup total), lowest picking first — the same
+   rule the football league uses. Once a champion is crowned, the teams that missed the
+   playoffs pick first (by points possible), then playoff teams in reverse finish. */
+function draftOrder() {
+  const ids = rosterIds();
+  const poss = id => { const s = (S.rosterById[id] || {}).settings || {}; return pf(s, 'ppts') || pf(s, 'fpts'); };
+  const wb = (S.bracket && S.bracket.winners) || [];
+  const final = wb.find(m => m.p === 1);
+  if (!final || !final.w) {
+    return { final: false, order: ids.slice().sort((a, b) => poss(a) - poss(b))
+      .map(id => ({ id, basis: Math.round(poss(id)) + ' pts possible' })) };
+  }
+  const inPlayoffs = {};
+  wb.filter(m => (m.r || 1) === 1).forEach(m => [m.t1, m.t2].forEach(t => { if (t) inPlayoffs[String(t)] = 1; }));
+  wb.forEach(m => [m.t1, m.t2].forEach(t => { if (t) inPlayoffs[String(t)] = 1; }));
+  const order = ids.filter(id => !inPlayoffs[id]).sort((a, b) => poss(a) - poss(b))
+    .map(id => ({ id, basis: 'missed playoffs · ' + Math.round(poss(id)) + ' pts possible' }));
+  const third = wb.find(m => m.p === 3);
+  if (third && third.w) {
+    order.push({ id: String(third.l), basis: 'lost 3rd-place game' });
+    order.push({ id: String(third.w), basis: 'won 3rd-place game' });
+  }
+  const champ = String(final.w), runner = String(final.l);
+  ids.forEach(id => { if (inPlayoffs[id] && !order.some(o => o.id === id) && id !== champ && id !== runner) order.push({ id, basis: 'playoffs' }); });
+  order.push({ id: runner, basis: 'runner-up' });
+  order.push({ id: champ, basis: 'champion' });
+  return { final: true, order };
+}
+// Slot within a round (1-based) for a pick, or null when it can't be known yet.
+function pickSlot(season, orig) {
+  if (String(season) !== futureSeasons()[0]) return null;
+  const o = draftOrder().order;
+  const i = o.findIndex(x => x.id === String(orig));
+  return i < 0 ? null : i + 1;
+}
+function pickValue(key) {
+  const p = parsePick(key);
+  const n = rosterIds().length || 6;
+  const slot = pickSlot(p.season, p.orig);
+  const overall = (p.round - 1) * n + (slot || (n + 1) / 2);
+  const yearsOut = Math.max(0, Number(p.season) - Number(futureSeasons()[0]));
+  return valueAtRank(VALUE.PICK_RANK_START + VALUE.PICK_RANK_STEP * overall) * VALUE.PICK_DISCOUNT *
+    Math.pow(VALUE.FUTURE_YEAR_DISCOUNT, yearsOut);
+}
+function pickLabel(key, withOwner) {
+  const p = parsePick(key);
+  const slot = pickSlot(p.season, p.orig);
+  const base = slot ? `${p.season} ${p.round}.${String(slot).padStart(2, '0')}` : `${p.season} round ${p.round}`;
+  return base + (withOwner || pickOwner(p.season, p.round, p.orig) !== p.orig ? ` (${teamName(p.orig)})` : '');
+}
+function picksOf(rid) {
+  const out = [];
+  futureSeasons().forEach(season => {
+    for (let r = 1; r <= rookieRounds(); r++) rosterIds().forEach(orig => {
+      if (pickOwner(season, r, orig) === String(rid)) out.push(pickKey(season, r, orig));
+    });
+  });
+  return out;
+}
+function assetValue(key) { return key.startsWith('pk:') ? pickValue(key) : valOf(key); }
+function assetName(key) { return key.startsWith('pk:') ? pickLabel(key) : pl(key).name; }
+
+// A package's worth: its best piece counts in full, each further one a little less.
+function packageValue(keys) {
+  const v = keys.map(assetValue).sort((a, b) => b - a);
+  const w = VALUE.PACKAGE_WEIGHTS;
+  return v.reduce((t, x, i) => t + x * (w[i] != null ? w[i] : w[w.length - 1]), 0);
 }
 
 /* =========================================================================================
@@ -513,8 +935,8 @@ function canFill(pid, slot) {
   if (slot === 'F') return f.includes('SF') || f.includes('PF');
   return f.includes(slot);
 }
-// The best lineup from candidates {pid: value}: every assignment of the top few players per
-// slot is tried, the narrowest slots first, so it finds the true best and stays quick.
+// The best lineup from {pid: value}: every assignment of the top few per slot is tried,
+// the narrowest slots first, so it finds the true best and stays quick.
 function bestLineup(vals) {
   const sl = slots().map((s, i) => ({ s, i }));
   const pids = Object.keys(vals).sort((a, b) => vals[b] - vals[a]);
@@ -536,10 +958,9 @@ function bestLineup(vals) {
   })(0, 0);
   return { total: Math.max(0, best.total), slots: sl.map((x, i) => ({ slot: x.s, pid: best.pick[i] || null })) };
 }
-// How many of the six slots could be filled by players with a game that day.
 function maxStarts(pids) {
   const sl = slots();
-  const match = {};                       // slot index -> pid
+  const match = {};
   const tryAssign = (p, seen) => {
     for (let i = 0; i < sl.length; i++) {
       if (!canFill(p, sl[i]) || seen[i]) continue;
@@ -552,7 +973,6 @@ function maxStarts(pids) {
   pids.forEach(p => { if (tryAssign(p, {})) n++; });
   return n;
 }
-// Players who can be put in a lineup: not on injured reserve or the taxi squad.
 function active(r) {
   const off = {};
   (r.reserve || []).forEach(p => off[p] = 1);
@@ -560,64 +980,123 @@ function active(r) {
   return (r.players || []).filter(p => !off[p]);
 }
 const isOut = pid => /^(out|sus|ir|na)$/i.test(pl(pid).inj || '');
-
-// Starts still to come this week: per remaining day, as many as the six slots can take.
 function startsLeft(r, w) {
   if (w !== S.curWeek || !S.sched) return null;
   const td = teamDays(w), today = todayET();
   let n = 0;
   weekDates(w).filter(d => d >= today).forEach(d => {
-    const can = active(r).filter(p => !isOut(p) && td[pl(p).team] && td[pl(p).team][d] &&
-                                      td[pl(p).team][d] !== 'complete');
+    const can = active(r).filter(p => !isOut(p) && td[pl(p).team] && td[pl(p).team][d] && td[pl(p).team][d] !== 'complete');
     n += maxStarts(can);
   });
   return n;
 }
+// A team's strength now: its best six by points a game, the way a lineup would be set.
+function lineupStrength(pids) {
+  const v = {};
+  pids.forEach(p => { if (!isOut(p)) v[p] = (S.vals && S.vals.fpg[p]) || avgOf(p) || 0; });
+  return bestLineup(v).total;
+}
 
 /* =========================================================================================
-   Views
+   Shared rows
    ========================================================================================= */
-const VIEWS = [
-  { id: 'matchups', label: 'Matchups' },
-  { id: 'standings', label: 'Standings' },
-  { id: 'teams', label: 'Teams' },
-  { id: 'lineup', label: 'Lineup', admin: true }
+function pLink(pid, short) {
+  return `<span class="plink" onclick="event.stopPropagation();openPlayer('${pid}')">${esc(short ? shortName(pid) : pl(pid).name)}</span>`;
+}
+function shortName(pid) {
+  const n = pl(pid).name.split(' ');
+  return n.length > 1 ? n[0].charAt(0) + '. ' + n.slice(1).join(' ') : n[0];
+}
+function injHtml(pid) {
+  const i = pl(pid).inj;
+  if (!i) return '';
+  return `<span class="inj ${/dtd|gtd|questionable|prob/i.test(i) ? 'dtd' : ''}">${esc(i)}</span>`;
+}
+function ageTxt(pid) { const a = ageOf(pid); return a == null ? '' : Math.floor(a) + ' yrs'; }
+function posRank(pid) { const i = SLOT_ORDER.indexOf(pl(pid).pos); return i < 0 ? 9 : i; }
+function byPos(a, b) { return posRank(a) - posRank(b) || valOf(b) - valOf(a); }
+function gamesLeft(pid) {
+  const days = teamDays(S.curWeek)[pl(pid).team] || {};
+  const today = todayET();
+  return Object.keys(days).filter(d => d >= today && days[d] !== 'complete').length;
+}
+// A roster row: slot, name, positions/team/age, and value with points a game beneath.
+function playerRow(pid, slot, opts) {
+  opts = opts || {};
+  const a = avgOf(pid);
+  const left = S.sched ? gamesLeft(pid) : 0;
+  const right = opts.right != null ? opts.right
+    : `${fmtV(valOf(pid))}<small>${a != null ? f1(a) + ' avg' : 'value'}</small>`;
+  return `<div class="pl ${opts.cls || ''}" ${opts.onclick ? `onclick="${opts.onclick}"` : ''}><span class="slot">${esc(slot || '')}${opts.tag || ''}</span>
+    <span class="nm">${opts.check != null ? `<span class="chk">${opts.check ? '✓' : ''}</span> ` : ''}${pLink(pid)}${injHtml(pid)}</span>
+    <span class="val">${right}</span>
+    <span class="info">${esc((pl(pid).fpos || []).join('/') || pl(pid).pos)} · ${esc(pl(pid).team || 'FA')}${
+      ageTxt(pid) ? ' · ' + ageTxt(pid) : ''}${opts.info != null ? opts.info : (left ? ' · ' + left + ' left this wk' : '')}</span></div>`;
+}
+
+/* =========================================================================================
+   Navigation — the same four sections as the football page
+   ========================================================================================= */
+const NAV = [
+  { id: 'draft', label: 'Draft', subs: [{ id: 'board', label: 'Board' }, { id: 'history', label: 'History' }],
+    icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>' },
+  { id: 'trades', label: 'Trades', subs: [{ id: 'build', label: 'Builder' }, { id: 'history', label: 'History' }],
+    icon: '<path d="M7 7h12l-3-3M17 17H5l3 3"/><path d="M19 7l-3 3M5 17l3-3"/>' },
+  { id: 'teams', label: 'Teams', subs: [{ id: 'myteam', label: 'My Team' }, { id: 'reports', label: 'Reports' }],
+    icon: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2"/>' },
+  { id: 'league', label: 'League', subs: [{ id: 'matchups', label: 'Matchups' }, { id: 'standings', label: 'Standings' },
+      { id: 'activity', label: 'Activity' }, { id: 'players', label: 'Players' }, { id: 'notes', label: 'Notes' }],
+    icon: '<path d="M4 6h16M4 12h16M4 18h10"/>' }
 ];
-function views() { return VIEWS.filter(v => !v.admin || isAdmin()); }
-function setView(id) {
-  S.view = views().some(v => v.id === id) ? id : 'matchups';
-  store.set('bb.view', S.view);
+function go(tab, sub) {
+  const e = NAV.find(n => n.id === tab) || NAV[3];
+  S.tab = e.id;
+  if (sub && e.subs.some(s => s.id === sub)) S.sub[e.id] = sub;
+  if (!e.subs.some(s => s.id === S.sub[e.id])) S.sub[e.id] = e.subs[0].id;
+  store.setJSON('bb.nav', { tab: S.tab, sub: S.sub });
+  window.scrollTo(0, 0);
   route();
 }
 function renderNav() {
-  $('subnav').innerHTML = views().map(v => `<button class="seg-btn ${S.view === v.id ? 'active' : ''}"
-    onclick="setView('${v.id}')">${v.label}</button>`).join('');
+  const e = NAV.find(n => n.id === S.tab);
+  $('bottomNav').innerHTML = NAV.map(n => `<button class="nav-btn ${n.id === S.tab ? 'active' : ''}" onclick="go('${n.id}')">
+      <svg viewBox="0 0 24 24" aria-hidden="true">${n.icon}</svg><span>${n.label}</span></button>`).join('');
+  $('subnav').innerHTML = e.subs.map(s => `<button class="seg-btn ${S.sub[e.id] === s.id ? 'active' : ''}"
+      onclick="go('${e.id}','${s.id}')">${s.label}</button>`).join('');
 }
-function loading(msg) {
-  $('main').innerHTML = `<div class="status"><div class="spinner"></div><p>${esc(msg)}</p></div>`;
-}
-function fail(e) {
-  $('main').innerHTML = whoBarHtml() + `<div class="error-msg">Couldn't load: ${esc(e && e.message || e)}</div>`;
-}
+function loading(msg) { $('main').innerHTML = `<div class="status"><div class="spinner"></div><p>${esc(msg)}</p></div>`; }
+function fail(e) { $('main').innerHTML = whoBarHtml() + `<div class="error-msg">Couldn't load: ${esc(e && e.message || e)}</div>`; }
 let routeSeq = 0;
+function viewKey() { return S.tab + '/' + S.sub[S.tab]; }
 async function route() {
   if (!S.me) { askWho(); return; }
-  if (!views().some(v => v.id === S.view)) S.view = 'matchups';
   renderNav();
+  stopLive();
   const seq = ++routeSeq;
   const live = () => seq === routeSeq;
   try {
-    if (S.view === 'matchups') await viewMatchups(live);
-    else if (S.view === 'standings') viewStandings();
-    else if (S.view === 'teams') await viewTeams(live);
-    else if (S.view === 'lineup') await viewLineup(live);
+    switch (viewKey()) {
+      case 'draft/board': await viewDraftBoard(live); break;
+      case 'draft/history': await viewDraftHistory(live); break;
+      case 'trades/build': await viewTradeBuilder(live); break;
+      case 'trades/history': await viewTradeHistory(live); break;
+      case 'teams/myteam': await viewMyTeam(live); break;
+      case 'teams/reports': await viewReports(live); break;
+      case 'league/standings': await viewStandings(live); break;
+      case 'league/activity': await viewActivity(live); break;
+      case 'league/players': await viewPlayers(live); break;
+      case 'league/notes': await viewNotes(live); break;
+      default: await viewMatchups(live);
+    }
   } catch (e) { if (live()) fail(e); }
 }
 
-/* ---------- Matchups ---------- */
+/* =========================================================================================
+   League › Matchups (with live refresh while games are on, and the playoff bracket)
+   ========================================================================================= */
 function weekPts(w, pid) {
   const g = (S.weeks[w] || {})[String(pid)] || [];
-  return { pts: g.reduce((t, x) => t + x.fp, 0), gp: g.length };
+  return { pts: g.reduce((t, x) => t + x.fp, 0), gp: g.length, today: g.filter(x => x.date === todayET()).reduce((t, x) => t + x.fp, 0) };
 }
 function median(xs) {
   const a = xs.slice().sort((x, y) => x - y);
@@ -625,40 +1104,53 @@ function median(xs) {
   const m = Math.floor(a.length / 2);
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
+function stopLive() { if (S.liveTimer) { clearInterval(S.liveTimer); S.liveTimer = null; } }
 async function viewMatchups(live) {
   const w = S.week;
   if (!S.matchups[w] || !S.sched) loading('Loading week ' + w + '…');
-  await Promise.all([loadMatchups(w), loadSeason(), loadSchedule()]);
+  await Promise.all([loadMatchups(w), loadSeason(), loadSchedule(), loadBracket()]);
   if (!live()) return;
+  paintMatchups(w, live);
+  // While games are on, the scores refresh every minute on their own.
+  if (w === S.curWeek && liveNow()) {
+    S.liveTimer = setInterval(async () => {
+      if (document.hidden || !live()) return;
+      try {
+        await loadMatchups(w, true);
+        if (Object.keys(S.open).some(k => S.open[k] && k.startsWith(w + ':'))) await loadWeek(w, true);
+        if (live()) paintMatchups(w, live);
+      } catch (e) {}
+    }, 60000);
+  }
+}
+function paintMatchups(w, live) {
   const rows = S.matchups[w] || [];
   const done = w < S.curWeek;
   const med = (S.league.settings || {}).league_average_match ? median(rows.map(r => r.points || 0)) : null;
-
   const pairs = {};
   rows.forEach(r => { if (r.matchup_id != null) (pairs[r.matchup_id] = pairs[r.matchup_id] || []).push(r); });
   const list = Object.keys(pairs).map(k => pairs[k]).sort((a, b) =>
     (b.some(r => isMine(r.roster_id)) ? 1 : 0) - (a.some(r => isMine(r.roster_id)) ? 1 : 0));
+  const playoffs = w >= (Number((S.league.settings || {}).playoff_week_start) || 99);
 
   let html = whoBarHtml() + `<div class="wk-nav">
       <button onclick="setWeek(-1)" ${w <= 1 ? 'disabled' : ''} aria-label="Previous week">‹</button>
-      <div class="wk-label">Week ${w}<small>${weekRange(w)}${w === S.curWeek ? ' · this week' : ''}${
-        w >= (Number((S.league.settings || {}).playoff_week_start) || 99) ? ' · playoffs' : ''}</small></div>
+      <div class="wk-label">${w === S.curWeek && liveNow() ? '<span class="live-dot"></span>' : ''}Week ${w}<small>${weekRange(w)}${
+        w === S.curWeek ? ' · this week' : ''}${playoffs ? ' · playoffs' : ''}</small></div>
       <button onclick="setWeek(1)" ${w >= S.curWeek ? 'disabled' : ''} aria-label="Next week">›</button>
     </div>`;
   if (!list.length) html += `<div class="empty">No matchups for week ${w}.</div>`;
-
   list.forEach(pair => {
     pair.sort((a, b) => (isMine(b.roster_id) ? 1 : 0) - (isMine(a.roster_id) ? 1 : 0));
     const [a, b] = pair;
-    const key = w + ':' + (a.matchup_id);
+    const key = w + ':' + a.matchup_id;
     const open = !!S.open[key];
     const side = (r, o) => {
       const rid = String(r.roster_id);
       const res = !done || !o ? '' : (r.points > o.points ? 'win' : (r.points < o.points ? 'lose' : ''));
       const left = startsLeft(S.rosterById[rid] || {}, w);
-      const vsMed = med != null && (done || w === S.curWeek) && r.points
-        ? `<span class="mu-med ${r.points >= med ? 'up' : 'down'}" title="Against the league median, which counts as a second game">${
-            r.points >= med ? 'above' : 'below'} median</span>` : '';
+      const vsMed = med != null && r.points
+        ? `<span class="mu-med ${r.points >= med ? 'up' : 'down'}">${r.points >= med ? 'above' : 'below'} median</span>` : '';
       return `<div class="mu-side ${res}">${avatar(rid, 26)}
           <span class="nm">${esc(teamName(rid))}${isMine(rid) ? '<span class="mine-dot"></span>' : ''}</span>
           <span class="pts">${f2(r.points || 0)}${left != null ? `<small>${left} starts left</small>` : ''}</span>
@@ -673,21 +1165,22 @@ async function viewMatchups(live) {
   if (med != null && rows.length) {
     html += `<p class="note">Each week is two games: the head-to-head, and one against the league median
       (${f2(med)} this week) — score above it for a second win. Starts left counts the games still to come for
-      each roster, up to six a day.</p>`;
+      each roster, up to six a day. Tap a matchup for the players.${w === S.curWeek && liveNow() ? ' Scores refresh every minute while games are on.' : ''}</p>`;
   }
+  html += bracketHtml();
   $('main').innerHTML = html;
 
-  // Fill any open cards with the players' week.
   const openKeys = list.map(p => w + ':' + p[0].matchup_id).filter(k => S.open[k]);
   if (openKeys.length) {
-    await loadWeek(w);
-    if (!live()) return;
-    openKeys.forEach(k => {
-      const el = $('mu-' + k.replace(':', '-'));
-      const pair = pairs[k.split(':')[1]];
-      if (el && pair) el.innerHTML = `<div class="mu-cols">${pair.map(r => muPlayersHtml(r, w)).join('')}</div>
-        <p class="note">Points from every game this week, started or not — a team only scores the days a player is in its lineup.</p>`;
-    });
+    loadWeek(w).then(() => {
+      if (!live()) return;
+      openKeys.forEach(k => {
+        const el = $('mu-' + k.replace(':', '-'));
+        const pair = pairs[k.split(':')[1]];
+        if (el && pair) el.innerHTML = `<div class="mu-cols">${pair.map(r => muPlayersHtml(r, w)).join('')}</div>
+          <p class="note">Points from every game this week, started or not — a team only scores the days a player is in its lineup. Bold: in the lineup now.</p>`;
+      });
+    }).catch(() => {});
   }
 }
 function muPlayersHtml(r, w) {
@@ -703,43 +1196,45 @@ function muPlayersHtml(r, w) {
     return { p, pts: x.pts, gp: x.gp, left };
   }).sort((x, y) => y.pts - x.pts);
   return `<div class="mu-col"><h4>${esc(teamName(rid))}</h4>${rows.map(x => `<div class="mu-pl ${st[x.p] ? 'st' : ''}">
-      <span class="n">${esc(shortName(x.p))}${injHtml(x.p)}</span><span class="p">${f1(x.pts)}</span>
+      <span class="n">${pLink(x.p, true)}${injHtml(x.p)}</span><span class="p">${f1(x.pts)}</span>
       <span class="g">${esc(pl(x.p).pos)} · ${x.gp} game${x.gp === 1 ? '' : 's'}${x.left ? ' · ' + x.left + ' left' : ''}</span></div>`).join('')}</div>`;
-}
-function shortName(pid) {
-  const n = pl(pid).name.split(' ');
-  return n.length > 1 ? n[0].charAt(0) + '. ' + n.slice(1).join(' ') : n[0];
-}
-function injHtml(pid) {
-  const i = pl(pid).inj;
-  if (!i) return '';
-  return `<span class="inj ${/dtd|gtd|questionable|prob/i.test(i) ? 'dtd' : ''}">${esc(i)}</span>`;
 }
 function weekRange(w) {
   const d = weekDates(w);
-  if (!d.length) return '';
-  const fmt = x => new Date(x + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return fmt(d[0]) + ' – ' + fmt(d[d.length - 1]);
+  return d.length ? shortDate(d[0]) + ' – ' + shortDate(d[d.length - 1]) : '';
 }
-function setWeek(dir) {
-  S.week = Math.max(1, Math.min(S.curWeek, S.week + dir));
-  route();
-}
+function setWeek(dir) { S.week = Math.max(1, Math.min(S.curWeek, S.week + dir)); route(); }
 function toggleOpen(key) { S.open[key] = !S.open[key]; route(); }
+function bracketHtml() {
+  const wb = (S.bracket && S.bracket.winners) || [];
+  if (!wb.length) return '';
+  const name = (t, from) => t ? esc(teamName(t)) : (from ? (from.w ? 'Winner of game ' + from.w : 'Loser of game ' + from.l) : 'TBD');
+  const label = m => m.p === 1 ? 'Final' : (m.p === 3 ? '3rd place' : (m.p ? 'Place ' + m.p : 'Round ' + m.r + ' · game ' + m.m));
+  const games = wb.slice().sort((a, b) => a.r - b.r || (a.p || 0) - (b.p || 0) || a.m - b.m).map(m => {
+    const row = (t, from) => `<div class="br-t ${m.w && String(m.w) === String(t) ? 'w' : (m.l && String(m.l) === String(t) ? 'l' : '')}">${
+      t ? avatar(t, 18) : ''}<span>${name(t, from)}</span></div>`;
+    return `<div class="br-m"><h5>${label(m)}</h5>${row(m.t1, m.t1_from)}${row(m.t2, m.t2_from)}</div>`;
+  }).join('');
+  return `<div class="sec">Playoff bracket<span class="r">starts week ${(S.league.settings || {}).playoff_week_start}</span></div>
+    <div class="bracket">${games}</div>
+    <p class="note">Seeded from the standings when the regular season ends; until then Sleeper fills it with the current top ${
+      (S.league.settings || {}).playoff_teams || 4}.</p>`;
+}
 
-/* ---------- Standings ---------- */
+/* =========================================================================================
+   League › Standings
+   ========================================================================================= */
+function pf(s, k) { return (s[k] || 0) + (s[k + '_decimal'] || 0) / 100; }
 function standingsOrder() {
   return S.rosters.slice().sort((a, b) => {
     const x = a.settings || {}, y = b.settings || {};
-    return (y.wins || 0) - (x.wins || 0) || (x.losses || 0) - (y.losses || 0) ||
-      ((y.fpts || 0) + (y.fpts_decimal || 0) / 100) - ((x.fpts || 0) + (x.fpts_decimal || 0) / 100);
+    return (y.wins || 0) - (x.wins || 0) || (x.losses || 0) - (y.losses || 0) || pf(y, 'fpts') - pf(x, 'fpts');
   }).map(r => String(r.roster_id));
 }
-function pf(s, k) { return (s[k] || 0) + (s[k + '_decimal'] || 0) / 100; }
-function viewStandings() {
+async function viewStandings() {
   const order = standingsOrder();
   const cut = Number((S.league.settings || {}).playoff_teams) || 0;
-  let html = whoBarHtml() + `<table class="tbl"><thead><tr><th>#</th><th>Team</th><th>W-L</th><th>PF</th><th>PA</th><th>Strk</th></tr></thead><tbody>`;
+  let html = whoBarHtml() + `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th class="l">Team</th><th>W-L</th><th>PF</th><th>PA</th><th>Max</th><th>Strk</th></tr></thead><tbody>`;
   order.forEach((rid, i) => {
     const r = S.rosterById[rid];
     const s = r.settings || {};
@@ -747,74 +1242,286 @@ function viewStandings() {
     const streak = meta.streak || '';
     const form = (meta.record || '').slice(-10).split('').map(c => `<i class="${c === 'W' ? 'w' : ''}"></i>`).join('');
     html += `<tr class="${isMine(rid) ? 'mine' : ''} ${cut && i === cut - 1 ? 'cut' : ''}">
-      <td>${i + 1}</td>
-      <td class="tm"><span class="t">${avatar(rid, 22)}${esc(teamName(rid))}</span>${
+      <td class="rk">${i + 1}</td>
+      <td class="tm" onclick="openTeam('${rid}')"><span class="t">${avatar(rid, 22)}${esc(teamName(rid))}</span>${
         teamSub(rid) ? `<small>${esc(teamSub(rid))}</small>` : ''}${form ? `<span class="form">${form}</span>` : ''}</td>
       <td class="num">${record(rid)}</td>
       <td class="num">${Math.round(pf(s, 'fpts'))}</td>
       <td class="num">${Math.round(pf(s, 'fpts_against'))}</td>
+      <td class="num">${Math.round(pf(s, 'ppts'))}</td>
       <td class="num streak ${/w/i.test(streak) ? 'w' : 'l'}">${esc(streak)}</td></tr>`;
   });
-  html += `</tbody></table>`;
-  html += `<p class="note">${cut ? `Top ${cut} make the playoffs (dashed line). ` : ''}Records count two games a week:
-    head-to-head and one against the league median. The squares are the last ten results, newest on the right.</p>`;
+  html += `</tbody></table></div>
+    <p class="note">${cut ? `Top ${cut} make the playoffs (dashed line). ` : ''}Records count two games a week: head-to-head
+    and one against the league median. Max is the points each team's best possible lineups would have scored — it also sets the
+    rookie draft order. The squares are the last ten results, newest on the right. Tap a team for its roster.</p>`;
   $('main').innerHTML = html;
 }
 
-/* ---------- Teams ---------- */
-async function viewTeams(live) {
-  if (!Object.keys(S.players).length || !S.sched) loading('Loading rosters…');
-  await Promise.all([loadSeason(), loadSchedule(), loadMatchups(S.curWeek)]);
+/* =========================================================================================
+   League › Activity
+   ========================================================================================= */
+async function viewActivity(live) {
+  if (!S.tx) loading('Loading transactions…');
+  await Promise.all([loadTransactions(), loadSeason(), loadDrafts()]);
   if (!live()) return;
-  const order = standingsOrder();
-  if (S.me && S.me.rid && S.open['team:' + S.me.rid] == null) S.open['team:' + S.me.rid] = true;
-  let html = whoBarHtml();
-  order.forEach(rid => {
-    const open = !!S.open['team:' + rid];
-    html += `<details class="team ${isMine(rid) ? 'mine' : ''}" ${open ? 'open' : ''} ontoggle="S.open['team:${rid}']=this.open">
-      <summary>${avatar(rid, 28)}<span class="nm">${esc(teamName(rid))}${
-        teamSub(rid) ? `<small>${esc(teamSub(rid))}</small>` : ''}</span><span class="rec">${record(rid)}</span></summary>
-      <div class="roster">${rosterHtml(rid)}</div></details>`;
-  });
-  html += `<p class="note">Avg is fantasy points a game this season, in this league's scoring. Left is games still to come this week.</p>`;
+  const filt = S.actTeam;
+  const list = S.tx.filter(t => !filt || (t.roster_ids || []).map(String).includes(filt));
+  let html = whoBarHtml() + `<div class="chips"><button class="chip ${!filt ? 'active' : ''}" onclick="S.actTeam='';route()">All teams</button>${
+    standingsOrder().map(rid => `<button class="chip ${filt === rid ? 'active' : ''}" onclick="S.actTeam='${rid}';route()">${esc(teamName(rid))}</button>`).join('')}</div>`;
+  if (!list.length) html += `<div class="empty">No moves yet${filt ? ' for this team' : ''}.</div>`;
+  html += list.slice(0, 150).map(txHtml).join('');
   $('main').innerHTML = html;
 }
-function posRank(pid) {
-  const i = SLOT_ORDER.indexOf(pl(pid).pos);
-  return i < 0 ? 9 : i;
+function txHtml(t) {
+  const kind = { trade: 'Trade', waiver: 'Waiver claim', free_agent: 'Free agent', commissioner: 'Commissioner' }[t.type] || t.type;
+  const when = ago(t.status_updated || t.created);
+  if (t.type === 'trade') return `<div class="card tx"><div class="tx-head"><b>${kind}</b><span>${when}</span></div>${tradeSidesHtml(t)}</div>`;
+  const lines = [];
+  const rids = (t.roster_ids || []).map(String);
+  Object.keys(t.adds || {}).forEach(p => lines.push(`<div class="tx-line"><span class="add">ADD</span>${pLink(p)} <span class="meta">${
+    esc(pl(p).pos)} · ${esc(teamName(t.adds[p]))}${t.settings && t.settings.waiver_bid != null ? ' · $' + t.settings.waiver_bid : ''}</span></div>`));
+  Object.keys(t.drops || {}).forEach(p => lines.push(`<div class="tx-line"><span class="drop">DROP</span>${pLink(p)} <span class="meta">${
+    esc(pl(p).pos)} · ${esc(teamName(t.drops[p]))}</span></div>`));
+  return `<div class="card tx"><div class="tx-head"><b>${kind}</b>${rids.length === 1 ? `<span>${esc(teamName(rids[0]))}</span>` : ''}<span style="margin-left:auto">${when}</span></div>${lines.join('')}</div>`;
 }
-function byPos(a, b) { return posRank(a) - posRank(b) || (avgOf(b) || 0) - (avgOf(a) || 0); }
-function gamesLeft(pid) {
-  const days = teamDays(S.curWeek)[pl(pid).team] || {};
-  const today = todayET();
-  return Object.keys(days).filter(d => d >= today && days[d] !== 'complete').length;
+// What each team in a trade received, with today's values.
+function tradeSidesHtml(t) {
+  const got = {};
+  (t.roster_ids || []).forEach(r => got[String(r)] = []);
+  Object.keys(t.adds || {}).forEach(p => (got[String(t.adds[p])] = got[String(t.adds[p])] || []).push(p));
+  (t.draft_picks || []).forEach(d => (got[String(d.owner_id)] = got[String(d.owner_id)] || []).push(pickKey(d.season, d.round, d.roster_id)));
+  const rids = Object.keys(got);
+  const tot = rids.map(r => packageValue(got[r]));
+  return `<div class="tr-sides">${rids.map((r, i) => `<div class="tr-side"><h4>${avatar(r, 18)}${esc(teamName(r))} got</h4>${
+    got[r].map(k => `<div class="tr-asset"><span class="n">${k.startsWith('pk:') ? esc(pickLabel(k, true)) : pLink(k)}</span><span class="val-b meta">${fmtV(assetValue(k))}</span></div>`).join('') ||
+    '<div class="meta">nothing</div>'}<div class="tot">${fmtV(tot[i])}<small>value today</small></div></div>`).join('')}</div>`;
+}
+
+/* =========================================================================================
+   League › Players — the whole pool
+   ========================================================================================= */
+async function viewPlayers(live) {
+  if (!S.vals) loading('Loading players…');
+  await Promise.all([loadValuesAll(), loadTrending(), loadSchedule()]);
+  if (!live()) return;
+  paintPlayers();
+}
+function paintPlayers() {
+  const q = S.plQ.trim().toLowerCase();
+  let ids = Object.keys(S.players).filter(id => pl(id).gp > 0 || S.ownerOfPlayer[id] || valOf(id) > 0);
+  if (S.plPos !== 'ALL') ids = ids.filter(id => (pl(id).fpos || []).includes(S.plPos));
+  if (S.plAvail === 'fa') ids = ids.filter(id => !S.ownerOfPlayer[id]);
+  if (S.plAvail === 'rostered') ids = ids.filter(id => S.ownerOfPlayer[id]);
+  if (S.plAvail === 'trending') ids = ids.filter(id => S.trending[id]);
+  if (q) ids = ids.filter(id => pl(id).name.toLowerCase().includes(q) || (pl(id).team || '').toLowerCase() === q);
+  const key = { value: id => valOf(id), avg: id => avgOf(id) || 0, age: id => -(ageOf(id) || 99),
+                trend: id => S.trending[id] || 0, gp: id => pl(id).gp }[S.plSort] || (id => valOf(id));
+  ids.sort((a, b) => key(b) - key(a) || valOf(b) - valOf(a));
+  const chip = (v, cur, set, label) => `<button class="chip ${cur === v ? 'active' : ''}" onclick="${set}='${v}';S.plN=60;paintPlayers()">${label}</button>`;
+  let html = whoBarHtml() + `<input class="field" id="plSearch" placeholder="Search players or an NBA team (e.g. LAL)" value="${esc(S.plQ)}"
+      oninput="S.plQ=this.value;S.plN=60;paintPlayersSoon()" style="margin-bottom:8px">
+    <div class="chips">${['ALL'].concat(SLOT_ORDER).map(p => chip(p, S.plPos, 'S.plPos', p === 'ALL' ? 'All' : p)).join('')}</div>
+    <div class="chips">${chip('all', S.plAvail, 'S.plAvail', 'Everyone')}${chip('fa', S.plAvail, 'S.plAvail', 'Free agents')}${
+      chip('rostered', S.plAvail, 'S.plAvail', 'Rostered')}${chip('trending', S.plAvail, 'S.plAvail', 'Trending')}</div>
+    <div class="chips"><span class="meta" style="align-self:center">Sort</span>${chip('value', S.plSort, 'S.plSort', 'Value')}${
+      chip('avg', S.plSort, 'S.plSort', 'Pts a game')}${chip('age', S.plSort, 'S.plSort', 'Youngest')}${
+      chip('trend', S.plSort, 'S.plSort', 'Most added')}${chip('gp', S.plSort, 'S.plSort', 'Games')}</div>
+    <div class="sec">Players<span class="n">${ids.length}</span></div>`;
+  html += ids.slice(0, S.plN).map((id, i) => {
+    const o = S.ownerOfPlayer[id];
+    const tr = S.trending[id] ? `<span class="tag hot">+${S.trending[id]} adds</span>` : '';
+    return playerRow(id, '#' + (i + 1), { info: ` · ${o ? esc(teamName(o)) : '<span style="color:var(--green)">free agent</span>'}${tr ? ' ' + tr : ''}` });
+  }).join('');
+  if (ids.length > S.plN) html += `<button class="btn" style="width:100%;margin-top:10px" onclick="S.plN+=60;paintPlayers()">Show more</button>`;
+  html += `<p class="note">Value is this page's dynasty trade value (best player = 10,000); avg is fantasy points a game this season
+    in this league's scoring. Trending is Sleeper adds in the last day, across every league.</p>`;
+  const had = document.activeElement && document.activeElement.id === 'plSearch';
+  $('main').innerHTML = html;
+  if (had) { const el = $('plSearch'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+}
+let plTimer = null;
+function paintPlayersSoon() { clearTimeout(plTimer); plTimer = setTimeout(paintPlayers, 180); }
+
+/* =========================================================================================
+   League › Notes — the basketball league's own board, same passcode as football's
+   ========================================================================================= */
+async function loadNotes() {
+  const snap = await db.collection(NOTES_COLLECTION).get();
+  S.notes = snap.docs.map((d, i) => ({ id: d.id, order: (d.data().order != null ? d.data().order : i), ...d.data() }))
+    .sort((a, b) => a.order - b.order);
+}
+async function viewNotes(live) {
+  if (!S.notes) {
+    loading('Loading notes…');
+    try { await loadNotes(); }
+    catch (e) {
+      if (!live()) return;
+      $('main').innerHTML = whoBarHtml() + `<div class="error-msg">Notes couldn't load. ${/permission/i.test(e.message)
+        ? 'The basketball notes board needs the updated Firestore rules published (firestore.rules in the repo).' : esc(e.message)}</div>`;
+      return;
+    }
+  }
+  if (!live()) return;
+  const u = S.notesUnlocked;
+  let html = whoBarHtml() + `<div style="display:flex;gap:8px;margin-bottom:10px">
+      <button class="btn primary" onclick="noteNew()">${u ? 'Add note' : 'Add note 🔒'}</button></div>
+    <div class="note-form ${S.editingNote != null ? 'active' : ''}" id="noteForm">
+      <input class="field" id="noteHeader" placeholder="Title" maxlength="200">
+      <textarea class="field" id="noteDesc" placeholder="Note" maxlength="20000"></textarea>
+      <div style="display:flex;gap:8px"><button class="btn primary" onclick="noteSave()">Save</button>
+        <button class="btn" onclick="S.editingNote=null;route()">Cancel</button></div></div>`;
+  if (!S.notes.length) html += `<div class="empty">No notes yet. League rules, trade agreements, reminders — anything the league should keep.</div>`;
+  html += S.notes.map((n, i) => `<div class="note-card"><h3>${esc(n.header)}</h3><div class="d">${esc(n.description)}</div>
+    ${u ? `<div class="acts"><button class="btn" onclick="noteEdit('${n.id}')">Edit</button>
+      <button class="btn" ${i === 0 ? 'disabled' : ''} onclick="noteMove('${n.id}',-1)">↑</button>
+      <button class="btn" ${i === S.notes.length - 1 ? 'disabled' : ''} onclick="noteMove('${n.id}',1)">↓</button>
+      <button class="btn danger" onclick="noteDelete('${n.id}')">Delete</button></div>` : ''}</div>`).join('');
+  $('main').innerHTML = html;
+  if (S.editingNote) {
+    const n = S.notes.find(x => x.id === S.editingNote);
+    if (n) { $('noteHeader').value = n.header || ''; $('noteDesc').value = n.description || ''; }
+  }
+}
+function noteUnlock() {
+  if (S.notesUnlocked) return true;
+  const p = window.prompt('Enter the league notes passcode to add or edit notes.');
+  if (p === null) return false;
+  if (p === NOTE_PASSCODE) { S.notesUnlocked = true; toast('Notes unlocked.', 'ok'); return true; }
+  toast('Incorrect passcode.', 'err');
+  return false;
+}
+function noteNew() { if (!noteUnlock()) return; S.editingNote = ''; route(); }
+function noteEdit(id) { if (!noteUnlock()) return; S.editingNote = id; route(); }
+async function noteSave() {
+  const header = $('noteHeader').value.trim(), description = $('noteDesc').value.trim();
+  if (!header) { toast('Give the note a title.', 'err'); return; }
+  const now = new Date().toISOString();
+  try {
+    if (S.editingNote) await db.collection(NOTES_COLLECTION).doc(S.editingNote).update({ header, description, updatedAt: now });
+    else await db.collection(NOTES_COLLECTION).add({ header, description, order: S.notes.length, createdAt: now, updatedAt: now });
+    S.editingNote = null; S.notes = null; toast('Saved.', 'ok'); route();
+  } catch (e) { toast('Could not save: ' + e.message, 'err'); }
+}
+async function noteDelete(id) {
+  if (!window.confirm('Delete this note?')) return;
+  try { await db.collection(NOTES_COLLECTION).doc(id).delete(); S.notes = null; route(); }
+  catch (e) { toast('Could not delete: ' + e.message, 'err'); }
+}
+async function noteMove(id, dir) {
+  const i = S.notes.findIndex(n => n.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= S.notes.length) return;
+  const a = S.notes[i], b = S.notes[j];
+  try {
+    const batch = db.batch();
+    batch.update(db.collection(NOTES_COLLECTION).doc(a.id), { order: j });
+    batch.update(db.collection(NOTES_COLLECTION).doc(b.id), { order: i });
+    await batch.commit();
+    S.notes = null; route();
+  } catch (e) { toast('Could not move: ' + e.message, 'err'); }
+}
+
+/* =========================================================================================
+   Teams › My Team — Roster · News · Scores · Lineup (Lineup: commissioner, own team only)
+   ========================================================================================= */
+function myViews(rid) {
+  const v = [{ id: 'roster', label: 'Roster' }, { id: 'news', label: 'News' }, { id: 'scores', label: 'Scores' }];
+  if (isAdmin() && rid === S.me.rid) v.push({ id: 'lineup', label: 'Lineup' });
+  return v;
+}
+async function viewMyTeam(live) {
+  if (!S.myTeam) S.myTeam = defaultTeam();
+  const rid = S.myTeam;
+  if (!myViews(rid).some(v => v.id === S.myView)) S.myView = 'roster';
+  const head = whoBarHtml() + `<select class="field" style="margin-bottom:8px" onchange="S.myTeam=this.value;route()">${
+      standingsOrder().map(r => `<option value="${r}" ${r === rid ? 'selected' : ''}>${esc(teamName(r))}${isMine(r) ? ' (you)' : ''} · ${record(r)}</option>`).join('')}</select>
+    <div class="seg-row">${myViews(rid).map(v => `<button class="seg-btn ${S.myView === v.id ? 'active' : ''}" onclick="S.myView='${v.id}';route()">${v.label}</button>`).join('')}</div>`;
+  if (S.myView === 'lineup') return viewLineup(live, head);
+  if (!S.vals || !S.sched) loading('Loading roster…');
+  await Promise.all([loadValuesAll(), loadSchedule(), loadMatchups(S.curWeek)]);
+  if (!live()) return;
+  if (S.myView === 'news') return viewNews(live, head, rid);
+  if (S.myView === 'scores') {
+    await loadWeek(S.curWeek);
+    if (!live()) return;
+    $('main').innerHTML = head + scoresHtml(rid);
+    return;
+  }
+  $('main').innerHTML = head + rosterSummaryHtml(rid) + rosterHtml(rid);
+}
+function rosterSummaryHtml(rid) {
+  const r = S.rosterById[rid] || {};
+  const tot = (r.players || []).reduce((t, p) => t + valOf(p), 0) + picksOf(rid).reduce((t, k) => t + pickValue(k), 0);
+  const ranks = rosterIds().map(x => ({ x, v: (S.rosterById[x].players || []).reduce((t, p) => t + valOf(p), 0) + picksOf(x).reduce((t, k) => t + pickValue(k), 0) }))
+    .sort((a, b) => b.v - a.v);
+  const rk = ranks.findIndex(o => o.x === rid) + 1;
+  const str = lineupStrength(active(r));
+  return `<div class="pc-kpis"><div class="kpi"><b>${fmtV(tot)}</b><span>value · ${rk}${['th','st','nd','rd'][rk] || 'th'}</span></div>
+    <div class="kpi"><b>${f1(str)}</b><span>best six / day</span></div>
+    <div class="kpi"><b>${record(rid)}</b><span>record</span></div>
+    <div class="kpi"><b>${picksOf(rid).length}</b><span>picks</span></div></div>`;
 }
 function rosterHtml(rid) {
   const r = S.rosterById[rid] || {};
   const m = (S.matchups[S.curWeek] || []).find(x => String(x.roster_id) === rid);
   const starters = ((m && m.starters) || r.starters || []).filter(p => p && p !== '0');
   const sl = slots();
-  const ir = {}, taxi = {};
+  const ir = {}, taxi = {}, st = {};
   (r.reserve || []).forEach(p => ir[p] = 1);
   (r.taxi || []).forEach(p => taxi[p] = 1);
-  const st = {};
   starters.forEach(p => st[p] = 1);
   const bench = (r.players || []).filter(p => !st[p] && !ir[p] && !taxi[p]).sort(byPos);
-  const row = (pid, slot) => {
-    const a = avgOf(pid);
-    const left = gamesLeft(pid);
-    return `<div class="pl"><span class="slot">${esc(slot)}</span>
-      <span class="nm">${esc(pl(pid).name)}${injHtml(pid)}</span>
-      <span class="val">${a != null ? f1(a) : '–'}<small>avg</small></span>
-      <span class="info">${esc((pl(pid).fpos || []).join('/') || pl(pid).pos)} · ${esc(pl(pid).team || 'FA')} · ${
-        pl(pid).gp} GP${left ? ' · ' + left + ' left' : ''}</span></div>`;
-  };
   const sec = (t, list, slotFn) => list.length
-    ? `<div class="sec">${t}<span class="n">${list.length}</span></div>` + list.map((p, i) => row(p, slotFn(p, i))).join('') : '';
-  return sec('Starters', starters, (p, i) => sl[i] || '') +
+    ? `<div class="sec">${t}<span class="n">${list.length}</span></div>` + list.map((p, i) => playerRow(p, slotFn(p, i))).join('') : '';
+  const picks = picksOf(rid);
+  return sec('Lineup today', starters, (p, i) => sl[i] || '') +
     sec('Bench', bench, p => pl(p).pos) +
     sec('Injured reserve', (r.reserve || []).slice().sort(byPos), () => 'IR') +
-    sec('Taxi squad', (r.taxi || []).slice().sort(byPos), () => 'TX');
+    sec('Taxi squad', (r.taxi || []).slice().sort(byPos), () => 'TX') +
+    (picks.length ? `<div class="sec">Draft picks<span class="n">${picks.length}</span></div>` + picks.map(k =>
+      `<div class="pl"><span class="slot">PICK</span><span class="nm">${esc(pickLabel(k))}</span><span class="val">${fmtV(pickValue(k))}<small>value</small></span>
+       <span class="info">${pickOwner(parsePick(k).season, parsePick(k).round, parsePick(k).orig) !== parsePick(k).orig ? '' : 'own pick'}</span></div>`).join('') : '') +
+    `<p class="note">Value is this page's dynasty trade value; avg is fantasy points a game this season. Bench runs by position, best first.</p>`;
+}
+function scoresHtml(rid) {
+  const r = S.rosterById[rid] || {};
+  const m = (S.matchups[S.curWeek] || []).find(x => String(x.roster_id) === rid);
+  const st = {};
+  ((m && m.starters) || []).forEach(p => st[p] = 1);
+  const td = teamDays(S.curWeek), today = todayET();
+  const row = p => {
+    const x = weekPts(S.curWeek, p);
+    const tday = (td[pl(p).team] || {})[today];
+    const info = ` · ${x.gp} played · ${gamesLeft(p)} left${tday ? ' · today: ' + (tday === 'complete' ? f1(x.today) + ' pts' : (tday === 'pre_game' ? 'tonight' : 'playing now ' + f1(x.today))) : ' · no game today'}`;
+    return playerRow(p, st[p] ? 'IN' : pl(p).pos, { right: `${f1(x.pts)}<small>this week</small>`, info });
+  };
+  const list = active(r).sort((a, b) => weekPts(S.curWeek, b).pts - weekPts(S.curWeek, a).pts);
+  return `<div class="sec">Week ${S.curWeek}<span class="n">${weekRange(S.curWeek)}</span><span class="r">team ${f2((m && m.points) || 0)}</span></div>` +
+    list.map(row).join('') +
+    `<p class="note">Each player's points from every game this week, whether he was in the lineup that day or not. IN marks today's lineup.</p>`;
+}
+async function viewNews(live, head, rid) {
+  const r = S.rosterById[rid] || {};
+  const ids = (r.players || []).slice().sort((a, b) => valOf(b) - valOf(a));
+  $('main').innerHTML = head + `<div class="status"><div class="spinner"></div><p>Loading news…</p></div>`;
+  let items = [];
+  try {
+    const q = 'query n {' + ids.map(p => `n${p}: get_player_news(sport:"nba",player_id:"${p}",limit:3){metadata published source}`).join(' ') + '}';
+    const res = await getJSON('https://sleeper.com/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) });
+    ids.forEach(p => ((res.data || {})['n' + p] || []).forEach(n => items.push({ p, n })));
+  } catch (e) {
+    if (live()) $('main').innerHTML = head + `<div class="error-msg">News couldn't load: ${esc(e.message)}</div>`;
+    return;
+  }
+  if (!live()) return;
+  items.sort((a, b) => (b.n.published || 0) - (a.n.published || 0));
+  $('main').innerHTML = head + (items.length ? items.slice(0, 60).map(newsHtml).join('') : '<div class="empty">No recent news for this roster.</div>');
+}
+function newsHtml(x) {
+  const md = x.n.metadata || {};
+  return `<div class="news"><div class="t">${pLink(x.p)}${injHtml(x.p)} <span class="meta">${esc(md.title || '')}</span></div>
+    <div>${esc(md.description || '')}</div>${md.analysis ? `<div class="a">${esc(md.analysis)}</div>` : ''}
+    <div class="w">${x.n.published ? ago(x.n.published) : ''}${x.n.source ? ' · ' + esc(x.n.source) : ''}</div></div>`;
 }
 
 /* ---------- Lineup (commissioner only) ----------
@@ -822,11 +1529,11 @@ function rosterHtml(rid) {
    nothing — so the question each day is who plays, and of them who's best. Best is by the
    projection for that game, put through this league's scoring. A change worth less than a
    point is called too close to call rather than advised. */
-async function viewLineup(live) {
-  if (!isAdmin()) { setView('matchups'); return; }
+async function viewLineup(live, head) {
+  if (!isAdmin()) { S.myView = 'roster'; return route(); }
   const w = S.curWeek;
-  loading('Loading projections…');
-  await Promise.all([loadSeason(), loadSchedule(), loadMatchups(w), loadProjections(w)]);
+  $('main').innerHTML = head + `<div class="status"><div class="spinner"></div><p>Loading projections…</p></div>`;
+  await Promise.all([loadValuesAll(), loadSchedule(), loadMatchups(w), loadProjections(w)]);
   if (!live()) return;
   const rid = S.me.rid;
   const r = S.rosterById[rid] || {};
@@ -835,7 +1542,6 @@ async function viewLineup(live) {
   const dates = weekDates(w);
   const today = todayET();
   const td = teamDays(w);
-  // Default to today, or the next day with games still to play.
   const firstOpen = dates.find(d => d >= today && Object.values(td).some(x => x[d] && x[d] !== 'complete')) || dates[dates.length - 1];
   if (!S.luDay || dates.indexOf(S.luDay) < 0) S.luDay = firstOpen;
   const day = S.luDay;
@@ -850,7 +1556,6 @@ async function viewLineup(live) {
     return `<button class="day ${d === day ? 'active' : ''} ${d < today ? 'past' : ''}" onclick="S.luDay='${d}';route()">
       <b>${esc(dayLabel(d))}</b><span>${n} of 6</span></button>`;
   }).join('');
-
   const vals = {};
   pool.filter(plays).forEach(p => vals[p] = val(p));
   const best = bestLineup(vals);
@@ -866,7 +1571,6 @@ async function viewLineup(live) {
   const drops = starters.filter(p => !optimal[p]);
   const idle = starters.filter(p => !plays(p));
   const act = isToday && gain >= LINEUP_MIN_GAIN;
-
   const nm = p => esc(shortName(p)) + ` <span class="meta">${f1(plays(p) ? val(p) : 0)}</span>`;
   let verdict;
   if (!isToday) {
@@ -886,24 +1590,16 @@ async function viewLineup(live) {
     verdict += `<div class="lu-verdict change">No game today: <b>${idle.map(p => esc(shortName(p))).join(', ')}</b> —
       a starter without a game scores nothing.</div>`;
   }
-
   const row = (p, slot) => {
-    const plays_ = plays(p);
     const tag = locked(p) ? '<span class="tag lock">locked</span>'
       : (act && optimal[p] && !cur[p] ? '<span class="tag start">start</span>'
       : (act && cur[p] && !optimal[p] ? '<span class="tag sit">sit</span>' : ''));
     const a = avgOf(p);
-    return `<div class="pl"><span class="slot">${esc(slot)}${tag}</span>
-      <span class="nm">${esc(pl(p).name)}${injHtml(p)}</span>
-      <span class="val">${plays_ ? f1(val(p)) : '–'}<small>${plays_ ? 'proj' : 'no game'}</small></span>
-      <span class="info">${esc((pl(p).fpos || []).join('/'))} · ${esc(pl(p).team || 'FA')}${a != null ? ' · avg ' + f1(a) : ''}</span></div>`;
+    return playerRow(p, slot, { tag, right: `${plays(p) ? f1(val(p)) : '–'}<small>${plays(p) ? 'proj' : 'no game'}</small>`,
+      info: a != null ? ' · avg ' + f1(a) : '' });
   };
-
-  let html = whoBarHtml() + `<div class="days">${chips}</div>` + verdict;
-  if (isToday) {
-    html += `<div class="sec">Your lineup<span class="n">${starters.length}</span></div>` +
-      starters.map((p, i) => row(p, slots()[i] || '')).join('');
-  }
+  let html = head + `<div class="days">${chips}</div>` + verdict;
+  if (isToday) html += `<div class="sec">Your lineup<span class="n">${starters.length}</span></div>` + starters.map((p, i) => row(p, slots()[i] || '')).join('');
   html += `<div class="sec">${isToday ? 'Best by projection' : 'Best lineup'}<span class="n">${f1(best.total)}</span></div>` +
     best.slots.map(x => x.pid ? row(x.pid, x.slot) : `<div class="pl"><span class="slot">${esc(x.slot)}</span><span class="nm meta">Nobody with a game</span></div>`).join('');
   const rest = pool.filter(p => !optimal[p] && !(isToday && cur[p]))
@@ -915,18 +1611,342 @@ async function viewLineup(live) {
 }
 
 /* =========================================================================================
+   Teams › Reports — every team side by side
+   ========================================================================================= */
+function teamProfile(rid) {
+  const r = S.rosterById[rid] || {};
+  const players = r.players || [];
+  const pv = players.reduce((t, p) => t + valOf(p), 0);
+  const kv = picksOf(rid).reduce((t, k) => t + pickValue(k), 0);
+  const byPosV = {};
+  SLOT_ORDER.forEach(s => byPosV[s] = 0);
+  players.forEach(p => { const ps = pl(p).pos; if (byPosV[ps] != null) byPosV[ps] += valOf(p); });
+  const wAge = players.reduce((t, p) => t + (ageOf(p) || 0) * valOf(p), 0) / Math.max(1, players.filter(p => ageOf(p) != null).reduce((t, p) => t + valOf(p), 0));
+  const top = players.slice().sort((a, b) => valOf(b) - valOf(a)).slice(0, 3);
+  return { rid, total: pv + kv, players: pv, picks: kv, now: lineupStrength(active(r)), age: wAge, byPos: byPosV, top };
+}
+function gradeOf(rank, n) {
+  const f = (rank - 1) / Math.max(1, n - 1);
+  return f < 0.2 ? ['A', 'a'] : f < 0.45 ? ['B', 'b'] : f < 0.75 ? ['C', 'c'] : ['D', 'd'];
+}
+async function viewReports(live) {
+  if (!S.vals) loading('Building team reports…');
+  await Promise.all([loadValuesAll(), loadDrafts(), loadBracket()]);
+  if (!live()) return;
+  const profs = rosterIds().map(teamProfile);
+  const n = profs.length;
+  const rankBy = k => { const s = profs.slice().sort((a, b) => k === 'age' ? a[k] - b[k] : b[k] - a[k]); return Object.fromEntries(s.map((p, i) => [p.rid, i + 1])); };
+  const R = { total: rankBy('total'), now: rankBy('now'), picks: rankBy('picks'), age: rankBy('age') };
+  const order = profs.slice().sort((a, b) => b.total - a.total);
+  const g = (k, rid) => { const [l, c] = gradeOf(R[k][rid], n); return `<span class="grade ${c}">${l}</span>`; };
+  if (!S.rptTeam) S.rptTeam = defaultTeam();
+  let html = whoBarHtml() + `<div class="sec">Power rankings</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th class="l">Team</th>
+      <th>Value</th><th>Now</th><th>Picks</th><th>Age</th></tr></thead><tbody>`;
+  order.forEach((p, i) => {
+    html += `<tr class="${isMine(p.rid) ? 'mine' : ''}"><td class="rk">${i + 1}</td>
+      <td class="tm" onclick="S.rptTeam='${p.rid}';route()"><span class="t">${avatar(p.rid, 22)}${esc(teamName(p.rid))}</span><small>${record(p.rid)}</small></td>
+      <td>${g('total', p.rid)}</td><td>${g('now', p.rid)}</td><td>${g('picks', p.rid)}</td><td>${g('age', p.rid)}</td></tr>`;
+  });
+  html += `</tbody></table></div>
+    <p class="note">Value: every player and pick at trade value. Now: the best six by points a game — how good the team is today.
+    Picks: future rookie picks. Age: value-weighted average age, youngest graded best. Tap a team for its report.</p>`;
+
+  // One team in detail.
+  const p = profs.find(x => x.rid === S.rptTeam) || order[0];
+  html += `<div class="sec">Team report<span class="r"><select class="field" style="padding:4px 8px;font-size:.78rem" onchange="S.rptTeam=this.value;route()">${
+    order.map(x => `<option value="${x.rid}" ${x.rid === p.rid ? 'selected' : ''}>${esc(teamName(x.rid))}</option>`).join('')}</select></span></div>`;
+  html += `<div class="card"><div class="pc-kpis">
+      <div class="kpi"><b>${fmtV(p.total)}</b><span>value · #${R.total[p.rid]}</span></div>
+      <div class="kpi"><b>${f1(p.now)}</b><span>best six · #${R.now[p.rid]}</span></div>
+      <div class="kpi"><b>${fmtV(p.picks)}</b><span>picks · #${R.picks[p.rid]}</span></div>
+      <div class="kpi"><b>${f1(p.age)}</b><span>age · #${R.age[p.rid]}</span></div></div>`;
+  const maxPos = Math.max(1, ...profs.map(x => Math.max(...SLOT_ORDER.map(s => x.byPos[s]))));
+  html += `<div class="sec" style="margin-top:6px">Value by position<span class="r">league rank</span></div>` + SLOT_ORDER.map(s => {
+    const rk = profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) + 1;
+    const [l, c] = gradeOf(rk, n);
+    return `<div class="bar-row ${isMine(p.rid) ? 'mine' : ''}"><span>${s} <span class="grade ${c}">${l}</span></span>
+      <span class="b"><i style="width:${(p.byPos[s] / maxPos * 100).toFixed(1)}%"></i></span><span class="v">#${rk}</span></div>`;
+  }).join('');
+  const strong = SLOT_ORDER.filter(s => profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) < 2);
+  const weak = SLOT_ORDER.filter(s => profs.slice().sort((a, b) => b.byPos[s] - a.byPos[s]).findIndex(x => x.rid === p.rid) >= n - 2);
+  const window_ = R.now[p.rid] <= n / 2 ? (R.age[p.rid] <= n / 2 ? 'Good now and young — set up for years.' : 'Built to win now; the core is older.')
+    : (R.age[p.rid] <= n / 2 ? 'Young and still a year or two away.' : 'Behind now and older — a seller.');
+  html += `<p class="note" style="color:var(--text)">${window_}${strong.length ? ' Strongest at ' + strong.join(', ') + '.' : ''}${weak.length ? ' Thinnest at ' + weak.join(', ') + '.' : ''}</p>`;
+  html += `<div class="sec">Top assets</div>` + p.top.map(x => playerRow(x, '#' + (S.vals.rank[x] || '–'))).join('');
+  html += `</div>`;
+  $('main').innerHTML = html;
+}
+
+/* =========================================================================================
+   Trades › Builder
+   ========================================================================================= */
+async function viewTradeBuilder(live) {
+  if (!S.vals) loading('Loading values…');
+  await Promise.all([loadValuesAll(), loadDrafts(), loadBracket()]);
+  if (!live()) return;
+  paintTrade();
+}
+function tradeTeams() {
+  const T = S.trade;
+  if (!T.a) T.a = defaultTeam();
+  if (!T.b || T.b === T.a) T.b = standingsOrder().find(r => r !== T.a);
+  return T;
+}
+function tradeKeys(side) {
+  const T = tradeTeams();
+  const rid = side === 'a' ? T.a : T.b;
+  return Object.keys(T.items).filter(k => T.items[k] === rid);
+}
+function toggleAsset(key, rid) {
+  const T = S.trade;
+  if (T.items[key]) delete T.items[key]; else T.items[key] = rid;
+  paintTrade();
+}
+function setTradeTeam(side, rid) {
+  const T = S.trade;
+  const old = T[side];
+  Object.keys(T.items).forEach(k => { if (T.items[k] === old) delete T.items[k]; });
+  T[side] = rid;
+  if (T.a === T.b) T[side === 'a' ? 'b' : 'a'] = standingsOrder().find(r => r !== rid);
+  paintTrade();
+}
+function clearTrade() { S.trade.items = {}; paintTrade(); }
+function paintTrade() {
+  const T = tradeTeams();
+  const ga = tradeKeys('a'), gb = tradeKeys('b');           // what each side gives
+  const va = packageValue(gb), vb = packageValue(ga);       // what each side receives
+  const sel = (side) => `<select class="field" style="padding:6px 8px;font-size:.82rem" onchange="setTradeTeam('${side}',this.value)">${
+    standingsOrder().map(r => `<option value="${r}" ${T[side] === r ? 'selected' : ''}>${esc(teamName(r))}${isMine(r) ? ' (you)' : ''}</option>`).join('')}</select>`;
+  const sideHtml = (side, rid, gets, getsKeys) => `<div class="tr-side">${sel(side)}
+      <div class="meta" style="margin:8px 0 2px">${esc(teamName(rid))} gets</div>
+      ${getsKeys.map(k => `<div class="tr-asset"><span class="n">${k.startsWith('pk:') ? esc(pickLabel(k, true)) : pLink(k, true)}</span>
+        <span class="val-b meta">${fmtV(assetValue(k))}</span><button class="x" onclick="toggleAsset('${k}')" aria-label="Remove">×</button></div>`).join('') || '<div class="meta">—</div>'}
+      <div class="tot" style="margin-top:6px">${fmtV(gets)}<small>package value</small></div></div>`;
+  let html = whoBarHtml() + `<div class="tr-sides">${sideHtml('a', T.a, va, gb)}${sideHtml('b', T.b, vb, ga)}</div>`;
+  if (ga.length || gb.length) {
+    const tot = Math.max(1, va + vb);
+    const diff = va - vb;
+    const pct = Math.abs(diff) / Math.max(va, vb, 1) * 100;
+    const verdict = pct < 6 ? 'Fair trade — within a few percent.'
+      : `<b>${esc(teamName(diff > 0 ? T.a : T.b))}</b> gets the better of it by ${fmtV(Math.abs(diff))} (${Math.round(pct)}%).`;
+    html += `<div class="card"><div class="tr-bar"><i style="width:${(va / tot * 100).toFixed(1)}%;background:var(--accent2)"></i><i style="width:${(vb / tot * 100).toFixed(1)}%;background:var(--accent)"></i></div>
+      <div class="tr-verdict">${verdict}</div>
+      ${isAdmin() ? tradeImpactHtml(T, ga, gb) : ''}
+      <button class="btn" style="margin-top:8px" onclick="clearTrade()">Clear</button></div>`;
+  }
+  const assets = (side, rid) => {
+    const r = S.rosterById[rid] || {};
+    const ps = (r.players || []).slice().sort((a, b) => valOf(b) - valOf(a));
+    return `<div class="sec">${esc(teamName(rid))} gives<span class="n">tap to add</span></div>` +
+      ps.map(p => playerRow(p, '#' + (S.vals.rank[p] || '–'), { cls: 'tap' + (T.items[p] ? ' sel' : ''), onclick: `toggleAsset('${p}','${rid}')`, check: !!T.items[p] })).join('') +
+      picksOf(rid).map(k => `<div class="pl tap ${T.items[k] ? 'sel' : ''}" onclick="toggleAsset('${k}','${rid}')"><span class="slot">PICK</span>
+        <span class="nm"><span class="chk">${T.items[k] ? '✓' : ''}</span> ${esc(pickLabel(k, true))}</span><span class="val">${fmtV(pickValue(k))}<small>value</small></span>
+        <span class="info">rookie draft</span></div>`).join('');
+  };
+  html += assets('a', T.a) + assets('b', T.b);
+  html += `<p class="note">Values are this page's own dynasty model: points a game this season and last (this league's scoring), above
+    what waivers offer, with stars worth more than the sum of lesser players, and adjusted for age. A package counts its best piece in
+    full and each further piece a little less, so two quarters don't make a dollar. Picks are priced as the player that slot usually
+    becomes; next year's slots follow the projected draft order.${isAdmin() ? ' Lineup impact (only you see it) is each team\'s best six by points a game, before and after.' : ''}</p>`;
+  $('main').innerHTML = html;
+}
+// Commissioner only: what the trade does to each side's best six right now.
+function tradeImpactHtml(T, ga, gb) {
+  const after = (rid, gives, gets) => {
+    const r = S.rosterById[rid] || {};
+    const keep = active(r).filter(p => !gives.includes(p));
+    return keep.concat(gets.filter(k => !k.startsWith('pk:')));
+  };
+  const line = (rid, gives, gets) => {
+    const before = lineupStrength(active(S.rosterById[rid] || {}));
+    const aft = lineupStrength(after(rid, gives, gets));
+    const d = aft - before;
+    const ros = (S.rosterById[rid].players || []).length - gives.filter(k => !k.startsWith('pk:')).length + gets.filter(k => !k.startsWith('pk:')).length;
+    const cap = (S.league.roster_positions || []).filter(x => x !== 'IR' && x !== 'TAXI').length + ((S.league.settings || {}).reserve_slots || 0) + ((S.league.settings || {}).taxi_slots || 0);
+    return `<div>${esc(teamName(rid))}: best six ${f1(before)} → ${f1(aft)} a day <span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : '−'}${f1(Math.abs(d))}</span>${
+      ros > cap ? ` <span class="down">· ${ros - cap} over the roster limit</span>` : ''}</div>`;
+  };
+  return `<div class="tr-impact"><div class="meta" style="margin-bottom:2px">Lineup impact</div>${line(T.a, ga, gb)}${line(T.b, gb, ga)}</div>`;
+}
+
+/* =========================================================================================
+   Trades › History
+   ========================================================================================= */
+async function viewTradeHistory(live) {
+  if (!S.tx) loading('Loading trades…');
+  await Promise.all([loadTransactions(), loadValuesAll(), loadDrafts(), loadBracket()]);
+  if (!live()) return;
+  const trades = S.tx.filter(t => t.type === 'trade');
+  $('main').innerHTML = whoBarHtml() + (trades.length
+    ? trades.map(txHtml).join('') + `<p class="note">Each side's package at today's values.</p>`
+    : `<div class="empty">No trades yet this season. When one goes through it'll show here with what each side got and what it's worth today.</div>`);
+}
+
+/* =========================================================================================
+   Draft › Board — future rookie picks: who owns them and where they'd land
+   ========================================================================================= */
+async function viewDraftBoard(live) {
+  if (!S.drafts || !S.vals) loading('Loading picks…');
+  await Promise.all([loadDrafts(), loadBracket(), loadValuesAll()]);
+  if (!live()) return;
+  const seasons = futureSeasons();
+  if (!seasons.includes(S.draftSeason)) S.draftSeason = seasons[0];
+  const season = S.draftSeason;
+  const n = rosterIds().length;
+  const D = draftOrder();
+  const ordered = season === seasons[0] ? D.order.map(o => o.id) : standingsOrder().slice().reverse();
+  let html = whoBarHtml() + `<div class="seg-row">${seasons.map(s => `<button class="seg-btn ${s === season ? 'active' : ''}" onclick="S.draftSeason='${s}';route()">${s} draft</button>`).join('')}</div>`;
+  if (season === seasons[0]) {
+    html += `<div class="sec">${D.final ? 'Draft order' : 'Projected order'}<span class="r">${D.final ? 'set' : 'if the season ended today'}</span></div>`;
+  } else {
+    html += `<div class="sec">Picks by original team<span class="r">order set by that season</span></div>`;
+  }
+  html += `<div class="dp-scroll"><div class="dp-grid" style="--cols:${n}">`;
+  for (let r = 1; r <= rookieRounds(); r++) {
+    ordered.forEach((orig, i) => {
+      const own = pickOwner(season, r, orig);
+      const k = pickKey(season, r, orig);
+      const moved = own !== orig;
+      const no = season === seasons[0] ? `${r}.${String(i + 1).padStart(2, '0')}` : `Rd ${r}`;
+      html += `<div class="dp ${isMine(own) ? 'mine' : ''} ${moved ? 'moved' : ''}"><div class="no">${no}</div>
+        <div class="who">${esc(teamName(own))}</div>${moved ? `<div class="via">via ${esc(teamName(orig))}</div>` : ''}
+        <div class="pv">${fmtV(pickValue(k))}</div></div>`;
+    });
+  }
+  html += `</div></div>`;
+  if (season === seasons[0]) {
+    html += `<div class="sec">How the order is set</div>` + D.order.map((o, i) => `<div class="dh"><span class="no">${i + 1}</span>
+      <span class="nm">${tLink(o.id)}</span><span class="v">${record(o.id)}</span><span class="by">${esc(o.basis)}</span></div>`).join('');
+  }
+  const moved = (S.traded || []).length;
+  html += `<p class="note">${rookieRounds()} rounds, one pick per team each round. ${moved ? moved + ' pick' + (moved === 1 ? ' has' : 's have') + ' changed hands (blue).' : 'No picks have been traded yet.'}
+    Until a champion is crowned the order is projected from points possible, lowest first; after that the teams that missed the
+    playoffs pick first, then playoff teams in reverse finish. The number under each pick is its trade value.</p>`;
+  $('main').innerHTML = html;
+}
+
+/* =========================================================================================
+   Draft › History — every draft this league has held
+   ========================================================================================= */
+async function viewDraftHistory(live) {
+  if (!S.drafts) loading('Loading drafts…');
+  await Promise.all([loadDrafts(), loadValuesAll()]);
+  if (!live()) return;
+  const done = S.drafts.filter(d => d.status === 'complete' || d.status === 'drafting');
+  if (!done.length) { $('main').innerHTML = whoBarHtml() + '<div class="empty">No drafts yet.</div>'; return; }
+  if (!S.histDraft || !done.some(d => d.draft_id === S.histDraft)) S.histDraft = done[0].draft_id;
+  const d = done.find(x => x.draft_id === S.histDraft);
+  const picks = await loadDraftPicks(d.draft_id);
+  if (!live()) return;
+  const n = (d.settings && d.settings.teams) || rosterIds().length;
+  const label = x => (x.season + ' ' + (x.settings && x.settings.rounds > 5 ? 'startup' : 'rookie') + ' draft');
+  const filt = S.histTeam;
+  const list = picks.filter(p => !filt || String(p.roster_id) === filt).sort((a, b) => a.pick_no - b.pick_no);
+  let html = whoBarHtml();
+  if (done.length > 1) html += `<div class="seg-row">${done.map(x => `<button class="seg-btn ${x.draft_id === d.draft_id ? 'active' : ''}" onclick="S.histDraft='${x.draft_id}';route()">${esc(label(x))}</button>`).join('')}</div>`;
+  html += `<div class="chips"><button class="chip ${!filt ? 'active' : ''}" onclick="S.histTeam='';route()">All teams</button>${
+    standingsOrder().map(r => `<button class="chip ${filt === r ? 'active' : ''}" onclick="S.histTeam='${r}';route()">${esc(teamName(r))}</button>`).join('')}</div>`;
+  html += `<div class="sec">${esc(label(d))}<span class="n">${d.settings ? d.settings.rounds + ' rounds · ' + (d.type || '') : ''}</span><span class="r">value now</span></div>`;
+  let lastRound = 0;
+  list.forEach(p => {
+    if (!filt && p.round !== lastRound) { lastRound = p.round; html += `<div class="sec" style="margin-top:12px">Round ${p.round}</div>`; }
+    const slot = ((p.pick_no - 1) % n) + 1;
+    const now = S.ownerOfPlayer[p.player_id];
+    const where = !now ? 'not on a roster now' : (String(now) !== String(p.roster_id) ? 'now with ' + teamName(now) : '');
+    html += `<div class="dh"><span class="no">${p.round}.${String(slot).padStart(2, '0')}</span>
+      <span class="nm">${pLink(p.player_id)}${injHtml(p.player_id)}</span>
+      <span class="v">${fmtV(valOf(p.player_id))}<small>#${S.vals.rank[p.player_id] || '–'}</small></span>
+      <span class="by">${esc((p.metadata && p.metadata.position) || pl(p.player_id).pos)} · ${esc(teamName(p.roster_id))}${where ? ' · ' + esc(where) : ''}</span></div>`;
+  });
+  html += `<p class="note">Each pick with the player's trade value and overall rank today.</p>`;
+  $('main').innerHTML = html;
+}
+
+/* =========================================================================================
+   Player card
+   ========================================================================================= */
+function closeModal() { $('modalRoot').innerHTML = ''; document.body.classList.remove('modal-open'); }
+function showModal(html) {
+  $('modalRoot').innerHTML = `<div class="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal">${html}</div></div>`;
+  document.body.classList.add('modal-open');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+async function openPlayer(pid) {
+  pid = String(pid);
+  await loadValuesAll().catch(() => {});
+  const p = pl(pid);
+  const own = S.ownerOfPlayer[pid];
+  const a = avgOf(pid);
+  const l = S.last[pid];
+  const L = p.line || [];
+  const per = i => p.gp ? f1((L[i] || 0) / p.gp) : '–';
+  showModal(`<div class="modal-head"><div><h2>${esc(p.name)}${injHtml(pid)}</h2>
+      <div class="pc-bio"><span>${esc((p.fpos || []).join('/') || p.pos)}</span><span>${esc(p.team || 'Free agent (NBA)')}</span>${
+        ageTxt(pid) ? `<span>${ageTxt(pid)}</span>` : ''}<span>${own ? 'on ' + tLink(own) : '<span style="color:var(--green)">free agent</span>'}</span></div></div>
+      <button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="pc-kpis">
+      <div class="kpi"><b>${fmtV(valOf(pid))}</b><span>value · #${(S.vals && S.vals.rank[pid]) || '–'}</span></div>
+      <div class="kpi"><b>${a != null ? f1(a) : '–'}</b><span>pts / game</span></div>
+      <div class="kpi"><b>${l ? f1(l[1] / l[0]) : '–'}</b><span>last season</span></div>
+      <div class="kpi"><b>${p.gp || 0}</b><span>games · ${p.gp ? Math.round(p.min / p.gp) : 0} min</span></div></div>
+    <div class="tbl-wrap"><table class="gl"><thead><tr><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>3PM</th><th>TO</th><th>FG%</th></tr></thead>
+      <tbody><tr><td>${per(0)}</td><td>${per(1)}</td><td>${per(2)}</td><td>${per(3)}</td><td>${per(4)}</td><td>${per(5)}</td><td>${per(6)}</td>
+      <td>${L[8] ? Math.round(L[7] / L[8] * 100) + '%' : '–'}</td></tr></tbody></table></div>
+    <div class="meta" style="margin-top:4px">Per game this season. ${(S.vals && S.vals.posRank[pid]) ? 'Ranked ' + S.vals.posRank[pid] + ' by value.' : ''}</div>
+    <div class="sec">Game log</div><div id="pcLog"><div class="meta">Loading…</div></div>
+    <div class="sec">News</div><div id="pcNews"><div class="meta">Loading…</div></div>`);
+  fillGameLog(pid);
+  fillNews(pid);
+}
+async function fillGameLog(pid) {
+  try {
+    const data = await getJSON(`${STATS}/stats/nba/player/${pid}?season_type=regular&season=${S.season}&grouping=week`);
+    const games = [];
+    Object.keys(data || {}).forEach(w => (Array.isArray(data[w]) ? data[w] : [data[w]]).forEach(g => {
+      if (g && g.stats && Object.keys(g.stats).length && g.date) games.push(g);
+    }));
+    games.sort((a, b) => b.date.localeCompare(a.date));
+    const el = $('pcLog');
+    if (!el) return;
+    if (!games.length) { el.innerHTML = '<div class="meta">No games this season.</div>'; return; }
+    el.innerHTML = `<div class="tbl-wrap"><table class="gl"><thead><tr><th>Date</th><th>Opp</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>S+B</th><th>FP</th></tr></thead><tbody>${
+      games.slice(0, 15).map(g => { const s = g.stats; return `<tr><td>${shortDate(g.date)}</td><td>${esc(g.opponent || '')}</td><td>${Math.round(s.min || 0)}</td>
+        <td>${s.pts || 0}</td><td>${s.reb || 0}</td><td>${s.ast || 0}</td><td>${(s.stl || 0) + (s.blk || 0)}</td><td class="fp">${f1(fpts(s))}</td></tr>`; }).join('')}</tbody></table></div>
+      <div class="meta" style="margin-top:4px">Last ${Math.min(15, games.length)} games. FP is fantasy points in this league's scoring.</div>`;
+  } catch (e) { const el = $('pcLog'); if (el) el.innerHTML = '<div class="meta">Game log unavailable.</div>'; }
+}
+async function fillNews(pid) {
+  try {
+    const res = await getJSON('https://sleeper.com/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: `query n { n: get_player_news(sport:"nba",player_id:"${pid}",limit:5){metadata published source} }` }) });
+    const list = (res.data && res.data.n) || [];
+    const el = $('pcNews');
+    if (el) el.innerHTML = list.length ? list.map(n => newsHtml({ p: pid, n })).join('') : '<div class="meta">No recent news.</div>';
+  } catch (e) { const el = $('pcNews'); if (el) el.innerHTML = '<div class="meta">News unavailable.</div>'; }
+}
+
+/* ---------- team card ---------- */
+async function openTeam(rid) {
+  rid = String(rid);
+  await Promise.all([loadValuesAll(), loadSchedule(), loadMatchups(S.curWeek), loadDrafts(), loadBracket()]).catch(() => {});
+  showModal(`<div class="modal-head">${avatar(rid, 36)}<div><h2>${esc(teamName(rid))}</h2><div class="meta">${esc(teamSub(rid))}${teamSub(rid) ? ' · ' : ''}${record(rid)}</div></div>
+      <button class="x" onclick="closeModal()" aria-label="Close">×</button></div>` + rosterSummaryHtml(rid) + rosterHtml(rid));
+}
+
+/* =========================================================================================
    Start
    ========================================================================================= */
 (async function start() {
-  try {
-    await loadCore();
-  } catch (e) {
+  try { await loadCore(); }
+  catch (e) {
     $('main').innerHTML = `<div class="error-msg">Couldn't load the basketball league: ${esc(e.message)}</div>`;
     $('leagueName').textContent = 'League not loaded';
     return;
   }
   S.me = resolveMe();
-  S.view = store.get('bb.view') || 'matchups';
+  const nav = store.getJSON('bb.nav');
+  if (nav && nav.tab) { S.tab = nav.tab; Object.assign(S.sub, nav.sub || {}); }
+  if (!NAV.some(n => n.id === S.tab)) S.tab = 'league';
   route();
 })();
 </script>
