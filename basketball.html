@@ -309,6 +309,98 @@ select.field { appearance:none; -webkit-appearance:none; }
 .tx-line .add { color:var(--green); font-weight:700; margin-right:6px; font-size:.7rem; }
 .tx-line .drop { color:var(--danger); font-weight:700; margin-right:6px; font-size:.7rem; }
 
+
+/* ---------- trade builder (the football page's, ported) ---------- */
+.detail-title { font-family:'DM Mono', monospace; font-size:.72rem; color:var(--muted); letter-spacing:2px; text-transform:uppercase; margin:16px 0 10px; }
+.detail-title:first-child { margin-top:0; }
+.list-stack { display:flex; flex-direction:column; gap:12px; }
+.cancel-btn { background:none; border:1px solid var(--border); color:var(--muted); border-radius:999px; padding:8px 14px; font-family:'DM Mono', monospace; cursor:pointer; font-size:.78rem; }
+.settings-input { width:100%; background:var(--surface); border:1px solid var(--border); border-radius:8px; color:var(--text); font-family:'DM Mono', monospace; padding:12px; margin-bottom:10px; font-size:16px; }
+.tx-top { display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+.tx-badge { font-family:'DM Mono', monospace; font-size:.62rem; letter-spacing:1.5px; text-transform:uppercase; border-radius:4px; padding:2px 8px; border:1px solid var(--border); color:var(--muted); }
+.tx-badge.trade { color:var(--accent); border-color:rgba(232,200,74,.5); }
+.tx-add { color:var(--green); } .tx-drop { color:var(--danger); }
+.verdict { display:inline-block; font-family:'DM Mono', monospace; font-size:.62rem; letter-spacing:1.5px; text-transform:uppercase; border-radius:4px; padding:2px 8px; border:1px solid var(--border); color:var(--muted); }
+.verdict.contend { color:var(--green); border-color:rgba(74,232,160,.5); }
+.verdict.bubble { color:var(--accent); border-color:rgba(232,200,74,.5); }
+.verdict.out { color:var(--accent2); border-color:rgba(74,157,232,.5); }
+.trade-card { background:rgba(0,0,0,.22); border:1px solid var(--border); border-radius:10px; padding:14px; }
+.trade-side { display:flex; gap:8px; padding:5px 0; align-items:flex-start; }
+.trade-arrow { font-family:'DM Mono', monospace; font-size:.72rem; flex:none; width:64px; }
+.trade-arrow.get { color:var(--green); } .trade-arrow.give { color:var(--danger); }
+.trade-assets { font-size:.9rem; }
+.trade-calc-line { display:flex; align-items:center; gap:8px; font-family:'DM Mono', monospace; font-size:.78rem; color:var(--muted); border-top:1px solid var(--border); margin-top:10px; padding-top:10px; flex-wrap:wrap; }
+.trade-why { font-size:.84rem; color:var(--muted); border-top:1px solid var(--border); margin-top:10px; padding-top:10px; }
+.trade-why b { color:var(--text); font-weight:600; }
+details.sugg > summary { list-style:none; }
+details.sugg > summary::-webkit-details-marker { display:none; }
+details.sugg > summary::after { content:' ▾'; }
+details.sugg:not([open]) > summary::after { content:' ▸'; }
+.tb-teams { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+.tb-chip { display:inline-flex; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:999px; padding:6px 8px 6px 12px; font-family:'DM Mono', monospace; font-size:.78rem; }
+.tb-chip button { background:none; border:none; color:var(--danger); cursor:pointer; font-size:1rem; line-height:1; padding:0 2px; }
+.tb-addteam { background:var(--surface); border:1px dashed var(--border); border-radius:999px; color:var(--muted); font-family:'DM Mono', monospace; font-size:.75rem; padding:7px 12px; }
+.tb-row { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:7px 9px; background:rgba(255,255,255,.03); border:1px solid rgba(30,39,64,.5); border-radius:6px; margin-bottom:6px; font-size:.86rem; }
+.tb-meta { font-family:'DM Mono', monospace; font-size:.72rem; color:var(--muted); }
+.tb-row .tb-meta { font-size:.68rem; }
+.tb-val { font-family:'DM Mono', monospace; font-size:.76rem; color:var(--accent); white-space:nowrap; }
+.tb-remove { background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.1rem; line-height:1; }
+.tb-verdict { font-family:'DM Mono', monospace; font-size:.82rem; margin-bottom:16px; padding:12px 14px; border-radius:8px; border:1px solid var(--border); }
+.tb-verdict.close { color:var(--accent); border-color:rgba(232,200,74,.4); background:rgba(232,200,74,.07); }
+.tb-result { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:18px; }
+.tb-result-head { font-family:'DM Mono', monospace; font-size:.72rem; letter-spacing:2px; text-transform:uppercase; color:var(--muted); display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.tb-result-msg { text-transform:none; letter-spacing:0; font-family:'DM Sans',sans-serif; font-size:.9rem; color:var(--text); }
+.tb-grade { font-family:'Bebas Neue', sans-serif; font-size:1.35rem; letter-spacing:1px; line-height:1; }
+.tb-grade.g-a { color:var(--green); } .tb-grade.g-b { color:var(--accent2); } .tb-grade.g-c { color:var(--accent); } .tb-grade.g-d { color:var(--danger); }
+.tb-side { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; }
+.tb-side:first-of-type { border-top:none; padding-top:0; margin-top:0; }
+.tb-side-head { display:flex; align-items:center; gap:10px; font-family:'Bebas Neue',sans-serif; font-size:1.35rem; letter-spacing:1px; color:var(--accent); margin-bottom:8px; }
+.tb-side-head .tb-meta { margin-left:auto; }
+.tb-side-cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.tb-getcol { min-width:0; }
+.tb-colhead { display:flex; justify-content:space-between; font-family:'DM Mono',monospace; font-size:.72rem; margin-bottom:6px; }
+.tb-adj.neg { background:rgba(232,74,106,.08); border-color:rgba(232,74,106,.35); color:var(--danger); }
+.tb-adj.neg .tb-val { color:var(--danger); }
+.va-info { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; border:1px solid currentColor; font-size:.6rem; margin-left:4px; cursor:pointer; opacity:.8; }
+.tb-even-hint { margin-top:12px; padding:10px 12px; background:rgba(74,157,232,.1); border:1px solid rgba(74,157,232,.3); border-radius:8px; font-size:.85rem; }
+.tb-search-results { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:8px; margin:10px 0 4px; }
+.tb-cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; width:100%; }
+.tb-col { min-width:0; background:rgba(0,0,0,.18); border:1px solid var(--border); border-radius:10px; padding:9px; }
+.tb-col-head { display:flex; align-items:center; gap:7px; min-width:0; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+.tb-col-head > div { min-width:0; overflow-wrap:anywhere; }
+.tb-col-body { display:flex; flex-direction:column; gap:6px; max-height:490px; overflow-y:auto; overscroll-behavior:contain; }
+.tb-pcard { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px; cursor:pointer; min-width:0; overflow-wrap:anywhere; }
+.tb-pcard:hover { border-color:var(--accent); }
+.tb-pcard:not(.added):active { transform:scale(.98); }
+.tb-pcard.added { opacity:.6; }
+.tb-pcard-top { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-width:0; }
+.tb-pcard-top .tb-val { flex:none; white-space:nowrap; margin-left:auto; }
+.tb-pcard-name { font-weight:600; font-size:.9rem; margin-top:3px; }
+.fa-link.inline { display:inline; margin:0; font-size:inherit; }
+@media (min-width:850px) { .tb-cols { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); } }
+@media (max-width:560px) {
+  .tb-cols { gap:7px; } .tb-col { padding:6px; } .tb-col-head { font-size:.83rem; }
+  .tb-pcard { padding:7px 6px; font-size:.83rem; } .tb-pcard-name { font-size:.81rem; }
+  .tb-pcard-top .tb-val { font-size:.76rem; } .tb-col-body { max-height:440px; }
+}
+.tb-tier-select { display:block; width:100%; max-width:190px; margin-top:6px; background:var(--surface); color:var(--text); border:1px solid var(--accent2); border-radius:6px; padding:5px; font-size:.78rem; }
+.pos-badge { font-family:'DM Mono',monospace; font-size:.6rem; font-weight:600; border-radius:4px; padding:1px 5px; letter-spacing:.5px; }
+.pos-pg { background:rgba(232,74,106,.2); color:#e8607f; }
+.pos-sg { background:rgba(74,157,232,.2); color:var(--accent2); }
+.pos-sf { background:rgba(74,232,160,.2); color:var(--green); }
+.pos-pf { background:rgba(232,160,74,.2); color:#e8a04a; }
+.pos-c { background:rgba(232,200,74,.2); color:var(--accent); }
+.pos-pick { background:rgba(180,120,232,.22); color:#b478e8; }
+.tb-tap { display:flex; align-items:center; gap:9px; margin:10px 0 2px; flex-wrap:wrap; }
+.tb-tap-seg { display:inline-flex; gap:3px; padding:3px; background:rgba(0,0,0,.3); border:1px solid var(--border); border-radius:10px; }
+.tb-tap-seg .seg-btn { flex:0 0 auto; padding:7px 12px; font-size:.68rem; }
+.tb-dest-backdrop { position:fixed; inset:0; z-index:600; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:16px; }
+.tb-dest-dialog { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; width:100%; max-width:340px; }
+.tb-dest-dialog h3 { font-size:1rem; } .tb-dest-dialog p { color:var(--muted); font-size:.84rem; margin:2px 0 10px; }
+.tb-dest-options { display:flex; flex-direction:column; gap:6px; }
+.tb-dest-options button, .tb-dest-cancel { background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:9px; padding:10px; cursor:pointer; }
+.tb-dest-cancel { margin-top:8px; width:100%; color:var(--muted); }
+
 /* ---------- player card ---------- */
 .pc-bio { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:.78rem; color:var(--muted); margin:-4px 0 10px; }
 .pc-kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-bottom:10px; }
@@ -420,10 +512,11 @@ const VALUE = {
   // Each pick slot (1 = first overall) is priced as the player ranked PICK_RANK_START +
   // PICK_RANK_STEP * slot in the league, times PICK_DISCOUNT; each year further out takes
   // FUTURE_YEAR_DISCOUNT off again. A pick whose slot isn't known yet sits mid-round.
-  PICK_RANK_START: 10, PICK_RANK_STEP: 4, PICK_DISCOUNT: 0.85, FUTURE_YEAR_DISCOUNT: 0.9,
-  // How much each further piece in a package counts, so quantity doesn't beat quality.
-  PACKAGE_WEIGHTS: [1, 0.85, 0.7, 0.58, 0.48, 0.4, 0.34, 0.3]
+  PICK_RANK_START: 10, PICK_RANK_STEP: 4, PICK_DISCOUNT: 0.85, FUTURE_YEAR_DISCOUNT: 0.9
 };
+/* Packages are discounted exactly as on the football page (packageMarketValues): the best
+   piece keeps its full value and each further one loses 0-20% depending on how good it is,
+   so throw-ins count for less and two quarters don't make a dollar. */
 
 firebase.initializeApp({
   apiKey: "AIzaSyB5FkmXaE_lgjZlowSBYN6NyLsiZV7FnyE",
@@ -451,7 +544,9 @@ const S = {
   notes: null, notesUnlocked: false, editingNote: null,
   open: {}, me: null, luDay: '', myView: 'roster', myTeam: '', rptTeam: '',
   draftSeason: '', histTeam: '', plQ: '', plPos: 'ALL', plAvail: 'all', plSort: 'value', plN: 60,
-  trade: { a: '', b: '', items: {} }, actTeam: '', liveTimer: null
+  tb: null, tbTap: 'add', tbFitOpen: false, tbStrat: {},
+  plan: 'auto', sugg: null, suggFor: '', suggOpen: null,
+  actTeam: '', liveTimer: null
 };
 
 const $ = id => document.getElementById(id);
@@ -948,10 +1043,10 @@ function pickSlot(season, orig) {
   const i = o.findIndex(x => x.id === String(orig));
   return i < 0 ? null : i + 1;
 }
-function pickValue(key) {
+function pickValue(key, slotGuess) {
   const p = parsePick(key);
   const n = rosterIds().length || 6;
-  const slot = pickSlot(p.season, p.orig);
+  const slot = pickSlot(p.season, p.orig) || slotGuess;
   const overall = (p.round - 1) * n + (slot || (n + 1) / 2);
   const yearsOut = Math.max(0, Number(p.season) - Number(futureSeasons()[0]));
   return valueAtRank(VALUE.PICK_RANK_START + VALUE.PICK_RANK_STEP * overall) * VALUE.PICK_DISCOUNT *
@@ -975,12 +1070,28 @@ function picksOf(rid) {
 function assetValue(key) { return key.startsWith('pk:') ? pickValue(key) : valOf(key); }
 function assetName(key) { return key.startsWith('pk:') ? pickLabel(key) : pl(key).name; }
 
-// A package's worth: its best piece counts in full, each further one a little less.
-function packageValue(keys) {
-  const v = keys.map(assetValue).sort((a, b) => b - a);
-  const w = VALUE.PACKAGE_WEIGHTS;
-  return v.reduce((t, x, i) => t + x * (w[i] != null ? w[i] : w[w.length - 1]), 0);
+// The football page's package discount, unchanged (both scales top out at 10,000).
+function packageMarketValues(values) {
+  const v = (values || []).map(Number).filter(x => Number.isFinite(x) && x > 0).sort((a, b) => b - a);
+  const raw = v.reduce((a, b) => a + b, 0);
+  if (v.length < 2) return { raw, adjusted: raw, discount: 0 };
+  const rate = value => Math.min(.20, Math.max(0, .20 * (1 - Math.log1p(value) / Math.log1p(10000)) * 3.0));
+  const adjusted = v.reduce((sum, value, i) => sum + value * (1 - (i === 0 ? 0 : rate(value))), 0);
+  return { raw, adjusted, discount: raw - adjusted };
 }
+function packageValue(keys) { return packageMarketValues(keys.map(assetValue)).adjusted; }
+// Letter grades and "won by", the football page's scale.
+function tbGrade(netPct) {
+  if (netPct >= -0.05) return 'A+';
+  if (netPct >= -0.15) return 'A';
+  if (netPct >= -0.27) return 'B+';
+  if (netPct >= -0.38) return 'B';
+  if (netPct >= -0.50) return 'C';
+  if (netPct >= -0.62) return 'D';
+  return 'F';
+}
+function wonByPct(hi, lo) { return (hi + lo) > 0 ? (hi - lo) / (hi + lo) : 0; }
+function tbGradeClass(g) { return g === 'A+' || g === 'A' ? 'g-a' : (g === 'B+' || g === 'B' ? 'g-b' : (g === 'C' ? 'g-c' : 'g-d')); }
 
 /* =========================================================================================
    Lineups. Six slots — PG, SG, SF, PF, C and a utility spot anyone can fill — set each day.
@@ -1004,8 +1115,12 @@ function bestLineup(vals) {
   const order = sl.map((x, k) => k).sort((a, b) => opts[a].length - opts[b].length);
   let best = { total: -1, pick: [] };
   const used = {}, pick = new Array(sl.length).fill(null);
+  // The most the remaining slots could add, ignoring who's used — prunes hopeless branches.
+  const top = order.map(i => opts[i].length ? vals[opts[i][0]] : 0);
+  const rest = top.map((x, k) => top.slice(k).reduce((a, b) => a + b, 0));
   (function go(k, total) {
     if (k === order.length) { if (total > best.total) best = { total, pick: pick.slice() }; return; }
+    if (total + rest[k] <= best.total) return;
     const idx = order[k];
     let any = false;
     for (const p of opts[idx]) {
@@ -1738,95 +1853,518 @@ async function viewReports(live) {
 }
 
 /* =========================================================================================
-   Trades › Builder
+   Trades › Builder — the football page's builder, ported: team chips, search, one
+   scrolling column per team, a graded result, and (for the commissioner) team-specific
+   grades. Below the result, trades worth offering for your own team.
    ========================================================================================= */
 async function viewTradeBuilder(live) {
   if (!S.vals) loading('Loading values…');
   await Promise.all([loadValuesAll(), loadDrafts(), loadBracket()]);
   if (!live()) return;
-  paintTrade();
+  tbInit();
+  tbRender();
 }
-function tradeTeams() {
-  const T = S.trade;
-  if (!T.a) T.a = defaultTeam();
-  if (!T.b || T.b === T.a) T.b = standingsOrder().find(r => r !== T.a);
-  return T;
+// Starts with your team only; the other side is whoever you add or search for.
+function tbInit() {
+  if (S.tb) return S.tb;
+  S.tb = { teams: [], assets: [], search: '', pending: null };
+  if (S.me && S.me.rid) S.tb.teams.push(S.me.rid);
+  return S.tb;
 }
-function tradeKeys(side) {
-  const T = tradeTeams();
-  const rid = side === 'a' ? T.a : T.b;
-  return Object.keys(T.items).filter(k => T.items[k] === rid);
+function tbRender() {
+  if (viewKey() !== 'trades/build') return;
+  const anchor = $('tbSearchInput');
+  const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
+  const focused = anchor && document.activeElement === anchor;
+  const scrolls = Array.from(document.querySelectorAll('.tb-col-body'), c => c.scrollTop);
+  $('main').innerHTML = whoBarHtml() + tradeBuilderHtml();
+  document.querySelectorAll('.tb-col-body').forEach((c, i) => { c.scrollTop = scrolls[i] || 0; });
+  const inp = $('tbSearchInput');
+  if (focused && inp) { inp.focus({ preventScroll: true }); inp.selectionStart = inp.selectionEnd = inp.value.length; }
+  if (anchorTop != null && inp) window.scrollTo(0, Math.max(0, window.scrollY + inp.getBoundingClientRect().top - anchorTop));
 }
-function toggleAsset(key, rid) {
-  const T = S.trade;
-  if (T.items[key]) delete T.items[key]; else T.items[key] = rid;
-  paintTrade();
+function tbAddTeam(rid) { rid = String(rid); if (rid && !S.tb.teams.includes(rid)) S.tb.teams.push(rid); S.tb.pending = null; tbRender(); }
+function tbRemoveTeam(rid) {
+  S.tb.teams = S.tb.teams.filter(t => t !== rid);
+  S.tb.assets = S.tb.assets.filter(a => a.to !== rid && a.from !== rid);
+  tbRender();
 }
-function setTradeTeam(side, rid) {
-  const T = S.trade;
-  const old = T[side];
-  Object.keys(T.items).forEach(k => { if (T.items[k] === old) delete T.items[k]; });
-  T[side] = rid;
-  if (T.a === T.b) T[side === 'a' ? 'b' : 'a'] = standingsOrder().find(r => r !== rid);
-  paintTrade();
+function tbSetTap(mode) { S.tbTap = mode === 'view' ? 'view' : 'add'; store.set('bb.tbTap', S.tbTap); tbRender(); }
+function tbSetSearch(v) { S.tb.search = v; tbRender(); }
+const tbHasPlayer = pid => S.tb.assets.some(a => a.kind === 'player' && a.pid === String(pid));
+const tbHasPick = key => S.tb.assets.some(a => a.kind === 'pick' && a.key === key);
+// With two teams the destination is simply the other team; with three or more, ask.
+function tbPickPlayer(pid, from) {
+  pid = String(pid);
+  if (tbHasPlayer(pid)) { S.tb.assets = S.tb.assets.filter(a => !(a.kind === 'player' && a.pid === pid)); tbRender(); return; }
+  from = String(from || S.ownerOfPlayer[pid] || '');
+  if (from && !S.tb.teams.includes(from)) S.tb.teams.push(from);   // a searched player brings his team
+  const parts = S.tb.teams;
+  if (parts.length === 2) tbAddAsset({ kind: 'player', pid, from }, parts.find(t => t !== from) || parts[0]);
+  else { S.tb.pending = { kind: 'player', pid, from }; tbAskDest(); }
 }
-function clearTrade() { S.trade.items = {}; paintTrade(); }
-function paintTrade() {
-  const T = tradeTeams();
-  const ga = tradeKeys('a'), gb = tradeKeys('b');           // what each side gives
-  const va = packageValue(gb), vb = packageValue(ga);       // what each side receives
-  const sel = (side) => `<select class="field" style="padding:6px 8px;font-size:.82rem" onchange="setTradeTeam('${side}',this.value)">${
-    standingsOrder().map(r => `<option value="${r}" ${T[side] === r ? 'selected' : ''}>${esc(teamName(r))}${isMine(r) ? ' (you)' : ''}</option>`).join('')}</select>`;
-  const sideHtml = (side, rid, gets, getsKeys) => `<div class="tr-side">${sel(side)}
-      <div class="meta" style="margin:8px 0 2px">${esc(teamName(rid))} gets</div>
-      ${getsKeys.map(k => `<div class="tr-asset"><span class="n">${k.startsWith('pk:') ? esc(pickLabel(k, true)) : pLink(k, true)}</span>
-        <span class="val-b meta">${fmtV(assetValue(k))}</span><button class="x" onclick="toggleAsset('${k}')" aria-label="Remove">×</button></div>`).join('') || '<div class="meta">—</div>'}
-      <div class="tot" style="margin-top:6px">${fmtV(gets)}<small>package value</small></div></div>`;
-  let html = whoBarHtml() + `<div class="tr-sides">${sideHtml('a', T.a, va, gb)}${sideHtml('b', T.b, vb, ga)}</div>`;
-  if (ga.length || gb.length) {
-    const tot = Math.max(1, va + vb);
-    const diff = va - vb;
-    const pct = Math.abs(diff) / Math.max(va, vb, 1) * 100;
-    const verdict = pct < 6 ? 'Fair trade — within a few percent.'
-      : `<b>${esc(teamName(diff > 0 ? T.a : T.b))}</b> gets the better of it by ${fmtV(Math.abs(diff))} (${Math.round(pct)}%).`;
-    html += `<div class="card"><div class="tr-bar"><i style="width:${(va / tot * 100).toFixed(1)}%;background:var(--accent2)"></i><i style="width:${(vb / tot * 100).toFixed(1)}%;background:var(--accent)"></i></div>
-      <div class="tr-verdict">${verdict}</div>
-      ${isAdmin() ? tradeImpactHtml(T, ga, gb) : ''}
-      <button class="btn" style="margin-top:8px" onclick="clearTrade()">Clear</button></div>`;
+function tbPickPick(from, key) {
+  if (tbHasPick(key)) { S.tb.assets = S.tb.assets.filter(a => !(a.kind === 'pick' && a.key === key)); tbRender(); return; }
+  const parts = S.tb.teams;
+  const a = { kind: 'pick', key, from: String(from), tier: pickSlot(parsePick(key).season, parsePick(key).orig) ? null : 'Mid', slot: null };
+  if (parts.length === 2) tbAddAsset(a, parts.find(t => t !== from) || parts[0]);
+  else { S.tb.pending = a; tbAskDest(); }
+}
+function tbAddAsset(a, to) {
+  if (!to) { tbRender(); return; }
+  a.to = String(to);
+  S.tb.assets.push(a);
+  S.tb.search = '';
+  tbRender();
+}
+function tbAskDest() {
+  const prev = $('tbDest'); if (prev) prev.remove();
+  const pd = S.tb.pending;
+  const opts = S.tb.teams.filter(t => t !== pd.from);
+  const list = (opts.length ? opts : rosterIds().filter(t => t !== pd.from));
+  const label = pd.kind === 'player' ? pl(pd.pid).name : pickLabel(pd.key, true);
+  const el = document.createElement('div');
+  el.id = 'tbDest'; el.className = 'tb-dest-backdrop';
+  el.innerHTML = `<div class="tb-dest-dialog" role="dialog" aria-modal="true"><h3>Who receives this?</h3><p>${esc(label)}</p>
+    <div class="tb-dest-options">${list.map(t => `<button type="button" onclick="tbChooseDest('${t}')">${esc(teamName(t))}</button>`).join('')}</div>
+    <button type="button" class="tb-dest-cancel" onclick="tbCancelDest()">Cancel</button></div>`;
+  el.addEventListener('click', e => { if (e.target === el) tbCancelDest(); });
+  document.body.appendChild(el);
+}
+function tbChooseDest(to) {
+  const pd = S.tb.pending;
+  S.tb.pending = null;
+  const el = $('tbDest'); if (el) el.remove();
+  if (!pd) return;
+  if (!S.tb.teams.includes(to)) S.tb.teams.push(to);
+  tbAddAsset(pd, to);
+}
+function tbCancelDest() { S.tb.pending = null; const el = $('tbDest'); if (el) el.remove(); }
+function tbRemoveAsset(i) { S.tb.assets.splice(i, 1); tbRender(); }
+function tbClear() { S.tb.assets = []; tbRender(); }
+
+// A pick whose slot isn't set yet: Early / Mid / Late average, or an exact guess.
+function tbTierSlots(tier) {
+  const n = rosterIds().length || 6;
+  const a = Math.ceil(n / 3), b = Math.ceil(2 * n / 3);
+  return { Early: [1, a], Mid: [a + 1, b], Late: [b + 1, n] }[tier] || [a + 1, b];
+}
+function tbAssetVal(a) {
+  if (a.kind === 'player') return valOf(a.pid);
+  if (!a.tier) return pickValue(a.key);
+  if (a.tier === 'Exact' && a.slot) return pickValue(a.key, a.slot);
+  const [lo, hi] = tbTierSlots(a.tier === 'Exact' ? 'Mid' : a.tier);
+  let t = 0;
+  for (let k = lo; k <= hi; k++) t += pickValue(a.key, k);
+  return t / (hi - lo + 1);
+}
+function tbSetTier(i, tier) {
+  const a = S.tb.assets[i];
+  a.tier = tier;
+  if (tier === 'Exact' && !a.slot) { const [lo, hi] = tbTierSlots('Mid'); a.slot = Math.round((lo + hi) / 2); }
+  tbRender();
+}
+function tbSetSlot(i, slot) { S.tb.assets[i].slot = Number(slot); tbRender(); }
+function tbTierControl(a, i) {
+  if (a.kind !== 'pick' || !a.tier) return '';
+  const p = parsePick(a.key);
+  const n = rosterIds().length || 6;
+  return `<label class="tb-meta" style="display:block;margin-top:5px">Projected pick
+    <select class="tb-tier-select" onclick="event.stopPropagation()" onchange="tbSetTier(${i},this.value)">
+      ${['Early', 'Mid', 'Late'].map(t => `<option value="${t}" ${a.tier === t ? 'selected' : ''}>${t} — average value</option>`).join('')}
+      <option value="Exact" ${a.tier === 'Exact' ? 'selected' : ''}>Exact pick — choose slot</option></select></label>${
+    a.tier === 'Exact' ? `<select class="tb-tier-select" onclick="event.stopPropagation()" onchange="tbSetSlot(${i},this.value)">${
+      Array.from({ length: n }, (_, k) => k + 1).map(k => `<option value="${k}" ${a.slot === k ? 'selected' : ''}>${p.round}.${String(k).padStart(2, '0')}</option>`).join('')}</select>` : ''}`;
+}
+function tbAssetName(a) {
+  if (a.kind === 'pick') {
+    const p = parsePick(a.key);
+    const lab = a.tier === 'Exact' && a.slot ? `${p.season} ${p.round}.${String(a.slot).padStart(2, '0')} (your estimate)`
+      : (a.tier ? `${p.season} ${a.tier} ${['', '1st', '2nd', '3rd'][p.round] || p.round + 'th'}` : pickLabel(a.key));
+    return `<b>${esc(lab)}</b> <span class="tb-meta">pick${pickOwner(p.season, p.round, p.orig) !== p.orig || a.from !== p.orig ? ' · ' + esc(teamName(p.orig)) + '’s' : ''} · from ${esc(teamName(a.from))}</span>`;
   }
-  const assets = (side, rid) => {
-    const r = S.rosterById[rid] || {};
-    const ps = (r.players || []).slice().sort((a, b) => valOf(b) - valOf(a));
-    return `<div class="sec">${esc(teamName(rid))} gives<span class="n">tap to add</span></div>` +
-      ps.map(p => playerRow(p, '#' + (S.vals.rank[p] || '–'), { cls: 'tap' + (T.items[p] ? ' sel' : ''), onclick: `toggleAsset('${p}','${rid}')`, check: !!T.items[p] })).join('') +
-      picksOf(rid).map(k => `<div class="pl tap ${T.items[k] ? 'sel' : ''}" onclick="toggleAsset('${k}','${rid}')"><span class="slot">PICK</span>
-        <span class="nm"><span class="chk">${T.items[k] ? '✓' : ''}</span> ${esc(pickLabel(k, true))}</span><span class="val">${fmtV(pickValue(k))}<small>value</small></span>
-        <span class="info">rookie draft</span></div>`).join('');
-  };
-  html += assets('a', T.a) + assets('b', T.b);
-  html += `<p class="note">Values are this page's own dynasty model: points a game this season and last (this league's scoring), above
-    what waivers offer, with stars worth more than the sum of lesser players, and adjusted for age. A package counts its best piece in
-    full and each further piece a little less, so two quarters don't make a dollar. Picks are priced as the player that slot usually
-    becomes; next year's slots follow the projected draft order.${isAdmin() ? ' Lineup impact (only you see it) is each team\'s best six by points a game, before and after.' : ''}</p>`;
-  $('main').innerHTML = html;
+  return `<b>${pLink(a.pid)}</b>${injHtml(a.pid)} <span class="tb-meta">${esc(pl(a.pid).pos)} · ${esc(pl(a.pid).team || 'FA')}${a.from ? ' · from ' + esc(teamName(a.from)) : ' · FA'}</span>`;
 }
-// Commissioner only: what the trade does to each side's best six right now.
-function tradeImpactHtml(T, ga, gb) {
-  const after = (rid, gives, gets) => {
-    const r = S.rosterById[rid] || {};
-    const keep = active(r).filter(p => !gives.includes(p));
-    return keep.concat(gets.filter(k => !k.startsWith('pk:')));
+
+function tradeBuilderHtml() {
+  const tb = S.tb;
+  const parts = tb.teams;
+  const multi = parts.length > 2;
+  const fmt = v => Math.round(v).toLocaleString('en-US');
+  const recv = {}, give = {};
+  parts.forEach(t => { recv[t] = 0; give[t] = 0; });
+  tb.assets.forEach(a => {
+    if (recv[a.to] != null) recv[a.to] += tbAssetVal(a);
+    if (give[a.from] != null) give[a.from] += tbAssetVal(a);
+  });
+  const notIn = rosterIds().filter(t => !parts.includes(t)).sort((a, b) => teamName(a).localeCompare(teamName(b)));
+  let html = `<div class="tb-teams">` + parts.map(t => `<span class="tb-chip">${esc(teamName(t))} <button title="Remove team" onclick="tbRemoveTeam('${t}')">&times;</button></span>`).join('');
+  if (notIn.length) html += `<select class="tb-addteam" onchange="if(this.value)tbAddTeam(this.value)"><option value="">${parts.length ? '+ Add team' : '+ Choose a team'}</option>${
+    notIn.map(t => `<option value="${t}">${esc(teamName(t))}</option>`).join('')}</select>`;
+  html += `</div>`;
+  if (parts.length < 2 && !tb.assets.length) {
+    html += `<div class="tb-verdict close">${parts.length ? 'Add the team you’re trading with above, or search a player — his team joins the deal.'
+      : 'Add a team above, or search a player to start (their team joins the deal).'}</div>`;
+  }
+
+  if (tb.assets.length) {
+    const pk = {}, eff = {};
+    parts.forEach(t => {
+      pk[t] = packageMarketValues(tb.assets.filter(a => a.to === t).map(tbAssetVal));
+      eff[t] = pk[t].adjusted;
+    });
+    const sides = parts.map(t => {
+      let net;
+      if (parts.length === 2) {
+        const o = parts.find(x => x !== t);
+        net = (eff[t] - eff[o]) / Math.max(eff[t], eff[o], 1);
+      } else {
+        net = give[t] > 0 || eff[t] > 0 ? (eff[t] - give[t]) / Math.max(eff[t], give[t], 1) : 0;
+      }
+      return { t, net, g: tbGrade(net), lab: Math.abs(net) < 0.05 ? 'Even' : (net > 0 ? 'Wins' : 'Overpays') };
+    });
+    const totals = parts.map(t => eff[t]);
+    const hi = Math.max(...totals), lo = Math.min(...totals);
+    const wonBy = wonByPct(hi, lo);
+    const best = sides.slice().sort((a, b) => b.net - a.net)[0];
+    const worst = sides.slice().sort((a, b) => a.net - b.net)[0];
+    const overall = tbGrade(worst.net);
+    html += `<div class="tb-result"><div class="tb-result-head">RESULT <span class="tb-grade ${tbGradeClass(overall)}">${overall}</span>
+      <span class="tb-result-msg">${wonBy <= 0.05 ? 'All teams got a fair deal' : esc(teamName(best.t)) + ' comes out ahead by ' + Math.round(wonBy * 100) + '%'}</span></div>`;
+    sides.forEach(sd => {
+      const gets = tb.assets.map((a, i) => ({ a, i })).filter(x => x.a.to === sd.t);
+      const gives = tb.assets.map((a, i) => ({ a, i })).filter(x => x.a.from === sd.t);
+      html += `<div class="tb-side"><div class="tb-side-head">${esc(teamName(sd.t))} <span class="tb-grade ${tbGradeClass(sd.g)}">${sd.g}</span><span class="tb-meta">${sd.lab}</span></div>
+        <div class="tb-side-cols"><div class="tb-getcol">
+          <div class="tb-meta">Raw value: ${fmt(recv[sd.t])} · Discount: ${fmt(pk[sd.t].discount)} · Adjusted: ${fmt(eff[sd.t])}</div>
+          <div class="tb-colhead"><span class="tx-add">Gets</span><span class="tb-val">${fmt(eff[sd.t])}</span></div>
+          ${gets.length ? gets.map(x => `<div class="tb-row"><span>${tbAssetName(x.a)}${tbTierControl(x.a, x.i)}</span><span><span class="tb-val">${fmt(tbAssetVal(x.a))}</span> <button class="tb-remove" onclick="tbRemoveAsset(${x.i})" title="Remove">&times;</button></span></div>`).join('') : '<div class="tb-meta">—</div>'}
+          ${pk[sd.t].discount >= 1 ? `<div class="tb-row tb-adj neg" title="Quality-based package discount"><span>Package adjustment <span class="va-info" onclick="event.stopPropagation();alert(VA_EXPLAIN)">?</span></span><span class="tb-val">−${fmt(pk[sd.t].discount)}</span></div>` : ''}
+        </div><div class="tb-getcol">
+          <div class="tb-colhead"><span class="tx-drop">Sends</span><span class="tb-val">${fmt(give[sd.t])}</span></div>
+          ${gives.length ? gives.map(x => `<div class="tb-row" style="opacity:.8"><span>${tbAssetName(x.a)}</span><span class="tb-val">${fmt(tbAssetVal(x.a))}</span></div>`).join('') : '<div class="tb-meta">—</div>'}
+        </div></div></div>`;
+    });
+    if (wonBy > 0.05 && hi - lo > 0) html += `<div class="tb-even-hint">Add value worth <b>${fmt(hi - lo)}</b> to ${esc(teamName(worst.t))} to even it out.</div>`;
+    // Commissioner only, as on football: how the deal fits each roster, not just market value.
+    if (isAdmin()) {
+      html += `<div class="detail-title" style="margin-top:16px">Team-specific grades <span class="tb-meta">(estimated roster fit)</span></div>
+        <button class="cancel-btn" onclick="S.tbFitOpen=!S.tbFitOpen;tbRender()">${S.tbFitOpen ? 'Hide' : 'Show'} team-specific grades</button>`;
+      if (S.tbFitOpen) parts.forEach(t => {
+        const dir = (S.tbStrat || {})[t] || 'auto';
+        const f = teamTradeFit(t, tb.assets, dir);
+        html += `<div class="tb-side"><div class="tb-side-head">${esc(teamName(t))} <span class="tb-grade ${tbGradeClass(f.grade)}">${f.grade}</span></div>
+          <div class="tb-meta">Team strategy: <select onchange="(S.tbStrat=S.tbStrat||{})['${t}']=this.value;tbRender()">${
+            [['auto', 'Auto (standings)'], ['contend', 'Win now'], ['rebuild', 'Rebuilding']].map(([v, l]) => `<option value="${v}" ${v === dir ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="tb-meta">${esc(f.statusText)} · Strategy: ${f.strategy === 'contend' ? 'win now' : 'rebuilding'} · Best six a day: ${f1(f.before)} → ${f1(f.after)} (${f.lineDelta >= 0 ? '+' : '−'}${f1(Math.abs(f.lineDelta))})
+            · Draft capital: ${f.pickDelta >= 0 ? '+' : '−'}${fmt(Math.abs(f.pickDelta))} · Dynasty value: ${f.dynDelta >= 0 ? '+' : '−'}${fmt(Math.abs(f.dynDelta))}${
+            f.over > 0 ? ` · <span style="color:var(--danger)">${f.over} over the roster limit</span>` : ''}</div></div>`;
+      });
+    }
+    html += `<div style="margin-top:12px;"><button class="cancel-btn" onclick="tbClear()">Clear trade</button></div></div>`;
+  }
+
+  html += suggestionsHtml();
+
+  html += `<div class="detail-title">Select players &amp; picks${multi ? " — you'll choose who receives each" : ''}</div>`;
+  html += `<input class="settings-input" id="tbSearchInput" placeholder="Search any player…" value="${esc(tb.search || '')}" oninput="tbSetSearch(this.value)">`;
+  const viewing = S.tbTap === 'view';
+  html += `<div class="tb-tap"><span class="tb-meta">Tap a player to</span><span class="tb-tap-seg">
+      <button class="seg-btn ${viewing ? '' : 'active'}" onclick="tbSetTap('add')">Add</button>
+      <button class="seg-btn ${viewing ? 'active' : ''}" onclick="tbSetTap('view')">Open card</button></span>
+      ${viewing ? '<span class="tb-meta">Picks still add.</span>' : ''}</div>`;
+  const q = nameKey(tb.search);
+  if (q.length >= 2) {
+    const matches = Object.keys(S.players).filter(id => (valOf(id) > 0 || S.ownerOfPlayer[id]) && nameKey(pl(id).name).includes(q))
+      .sort((a, b) => valOf(b) - valOf(a)).slice(0, 20);
+    html += `<div class="tb-search-results">${matches.length ? matches.map(id => tbCardHtml(id, S.ownerOfPlayer[id] || '', true)).join('') : '<div class="tb-meta">No matches.</div>'}</div>`;
+  }
+  if (parts.length) {
+    html += `<div class="tb-meta" style="margin-top:8px">Each roster scrolls on its own.</div><div class="tb-cols">`;
+    parts.forEach(t => {
+      const players = ((S.rosterById[t] || {}).players || []).slice().sort(byPos);
+      html += `<div class="tb-col"><div class="tb-col-head">${avatar(t, 24)}<div><b>${esc(teamName(t))}</b><div class="tb-meta">${record(t)}</div></div></div><div class="tb-col-body">` +
+        players.map(id => tbCardHtml(id, t, false)).join('') +
+        picksOf(t).map(k => {
+          const p = parsePick(k);
+          const added = tbHasPick(k);
+          return `<div class="tb-pcard ${added ? 'added' : ''}" onclick="tbPickPick('${t}','${k}')">
+            <div class="tb-pcard-top"><span class="pos-badge pos-pick">PICK</span><span class="tb-val" style="margin-left:auto">${fmt(pickValue(k))}</span></div>
+            <div class="tb-pcard-name">${esc(pickLabel(k))}${p.orig !== t ? ` <span class="tb-meta">via ${esc(teamName(p.orig))}</span>` : ''}${added ? ' <span class="tb-meta">✓ added</span>' : ''}</div></div>`;
+        }).join('') + `</div></div>`;
+    });
+    html += `</div>`;
+  }
+  html += `<p class="note">Values are this page's own dynasty model (see the Players tab). A package keeps its best piece at full value and
+    discounts the rest by up to 20% depending on how good they are — the same rule as the football builder. Picks whose slot
+    isn't set yet are valued at the middle of the round; change that on the pick once it's in the trade.</p>`;
+  return html;
+}
+const VA_EXPLAIN = 'Package adjustment\n\nThe largest incoming asset keeps full value. Other assets get a smooth 0–20% discount based on their own quality: strong pieces keep nearly all their value, low-value throw-ins count less.';
+function tbCardHtml(pid, from, isSearch) {
+  const p = pl(pid);
+  const pos = p.pos || '';
+  const owner = isSearch ? (S.ownerOfPlayer[pid] || '') : from;
+  const sub = isSearch ? (owner ? teamName(owner) : 'Free agent') : (ageOf(pid) != null ? 'Age ' + Math.floor(ageOf(pid)) : '');
+  const extra = [];
+  if (isAdmin()) {
+    const c = contractFor(pid);
+    if (_contracts) extra.push(`<a class="fa-link inline ${c ? '' : 'unk'}" href="${faSearchUrl(pid)}" onclick="event.stopPropagation()">FA ${c ? c.fa : '?'}${c && c.opt ? ' ' + c.opt : ''}</a>`);
+    const a = avgOf(pid);
+    if (a != null) extra.push(f1(a) + ' pts/g');
+  }
+  const subHtml = [sub ? esc(sub) : ''].concat(extra).filter(Boolean).join(' · ');
+  const click = S.tbTap === 'view' ? `onclick="openPlayer('${pid}')"` : `onclick="tbPickPlayer('${pid}','${owner}')"`;
+  const added = tbHasPlayer(pid);
+  return `<div class="tb-pcard ${added ? 'added' : ''}" ${click}>
+    <div class="tb-pcard-top"><span class="pos-badge pos-${pos.toLowerCase()}">${esc(pos)}</span><span class="tb-meta"> ${esc(p.team || 'FA')}</span><span class="tb-val" style="margin-left:auto">${fmtV(valOf(pid))}</span></div>
+    <div class="tb-pcard-name">${esc(p.name)}${injHtml(pid)}${added ? ' <span class="tb-meta">✓ added</span>' : ''}</div>
+    ${subHtml ? `<div class="tb-meta">${subHtml}</div>` : ''}</div>`;
+}
+
+/* ---------- where each team stands ----------
+   Contending: in a playoff spot with three or more wins to spare. Bubble: holding one of
+   the last spots by less than that, or out by three wins or fewer. Out of it: further back.
+   Records count two games a week (head-to-head and the median), so wins move fast. */
+function teamStatus(rid) {
+  const order = standingsOrder();
+  const cut = Number((S.league.settings || {}).playoff_teams) || 4;
+  const w = id => ((S.rosterById[id] || {}).settings || {}).wins || 0;
+  const rank = order.indexOf(String(rid)) + 1;
+  const lastIn = w(order[cut - 1]), firstOut = w(order[cut]);
+  const ord = dvpOrd(rank);
+  if (rank <= cut) {
+    const lead = w(rid) - firstOut;
+    return lead >= 3 ? { mode: 'contend', buyer: true, text: `contending · ${ord}, ${record(rid)}` }
+      : { mode: 'bubble', buyer: true, text: `bubble · ${ord}, ${lead > 0 ? lead + ' win' + (lead === 1 ? '' : 's') + ' clear of 5th' : 'tied with the first team out'}` };
+  }
+  const back = lastIn - w(rid);
+  return back <= 3 ? { mode: 'bubble', buyer: true, text: `bubble · ${ord}, ${back ? back + ' win' + (back === 1 ? '' : 's') + ' out' : 'level with the last spot'}` }
+    : { mode: 'out', buyer: false, text: `out of it · ${ord}, ${back} wins back` };
+}
+function dvpOrd(n) { const v = n % 100; return n + ((v >= 11 && v <= 13) ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] || 'th')); }
+
+// A roster after a set of moves, and the parts of it that can play.
+function afterMoves(rid, outPids, inPids) {
+  const r = S.rosterById[rid] || {};
+  const out = new Set(outPids);
+  const parked = new Set([].concat(r.reserve || [], r.taxi || []));
+  const all = (r.players || []).filter(p => !out.has(p)).concat(inPids);
+  return { all, active: all.filter(p => !parked.has(p)) };
+}
+function activeCap() { return (S.league.roster_positions || []).filter(x => x !== 'IR' && x !== 'TAXI').length; }
+const _lsMemo = {};
+function strengthOf(pids) {
+  const k = pids.slice().sort().join(',');
+  if (_lsMemo[k] == null) _lsMemo[k] = lineupStrength(pids);
+  return _lsMemo[k];
+}
+function teamTradeFit(rid, assets, dir) {
+  const st = teamStatus(rid);
+  const strategy = dir === 'auto' ? (st.buyer ? 'contend' : 'rebuild') : dir;
+  const outP = assets.filter(a => a.kind === 'player' && a.from === rid).map(a => a.pid);
+  const inP = assets.filter(a => a.kind === 'player' && a.to === rid).map(a => a.pid);
+  const before = strengthOf(active(S.rosterById[rid] || {}));
+  const aft = afterMoves(rid, outP, inP);
+  const after = strengthOf(aft.active);
+  const sum = list => list.reduce((t, a) => t + tbAssetVal(a), 0);
+  const pickDelta = sum(assets.filter(a => a.kind === 'pick' && a.to === rid)) - sum(assets.filter(a => a.kind === 'pick' && a.from === rid));
+  const dynDelta = sum(assets.filter(a => a.to === rid)) - sum(assets.filter(a => a.from === rid));
+  const total = Math.max(1, teamProfile(rid).total);
+  const lineDelta = after - before;
+  const step = (x, cuts) => ['A+', 'A', 'B+', 'B', 'C'][cuts.findIndex(c => x >= c)] || 'D';
+  const grade = strategy === 'contend' ? step(lineDelta / Math.max(1, before), [0.03, 0.01, 0, -0.01, -0.03])
+    : step(dynDelta / total, [0.02, 0.005, -0.005, -0.02, -0.04]);
+  return { grade, strategy, statusText: st.text, before, after, lineDelta, pickDelta, dynDelta, over: aft.active.length - activeCap() };
+}
+
+/* ---------- trades worth offering ----------
+   For your own team, by your plan: Sell (out of the race — turn win-now players into picks
+   and youth) or Buy (in it — turn picks and young bench players into help now). Auto reads
+   the standings. Every suggestion has to clear the same fairness bar the builder grades
+   by (within 6%), and has to make sense for the other side: a buyer's best six must get
+   better, a seller has to come out with future value. Kinds of deal:
+     Sell for picks   your veterans to a contending or bubble team for picks (and youth)
+     Get younger      a veteran for a young player sitting on a contender's bench
+     Buy the injured  a healthy veteran for a young player who's out hurt, from a team that
+                      needs bodies now
+     Consolidate      two of your rotation players for one better one
+     Buy for the run  picks or young bench players for a seller's veteran */
+function myPlan() {
+  const me = S.me && S.me.rid;
+  if (!me) return null;
+  const p = S.plan || 'auto';
+  return p === 'auto' ? (teamStatus(me).buyer ? 'buy' : 'sell') : p;
+}
+function setPlan(p) { S.plan = p; store.set('bb.plan', p); S.sugg = null; tbRender(); }
+function combos(list, max) {
+  const out = [];
+  (function go(start, cur) {
+    if (cur.length) out.push(cur.slice());
+    if (cur.length === max) return;
+    for (let i = start; i < list.length; i++) { cur.push(list[i]); go(i + 1, cur); cur.pop(); }
+  })(0, []);
+  return out;
+}
+function fairness(getKeys, giveKeys) {
+  const g = packageMarketValues(getKeys.map(assetValue)).adjusted;
+  const s = packageMarketValues(giveKeys.map(assetValue)).adjusted;
+  const wonBy = wonByPct(Math.max(g, s), Math.min(g, s));
+  const net = (g - s) / Math.max(g, s, 1);
+  return { g, s, wonBy, grade: tbGrade(-Math.abs(net)), favors: wonBy <= 0.05 ? 'even' : (g > s ? 'me' : 'other') };
+}
+function suggestTrades() {
+  const me = S.me && S.me.rid;
+  if (!me || !S.vals) return [];
+  const plan = myPlan();
+  const repl = S.vals.repl;
+  const fpg = p => S.vals.fpg[p] || 0;
+  const age = p => ageOf(p) || 27;
+  const helps = p => !isOut(p) && fpg(p) >= repl + 2;
+  const myR = S.rosterById[me];
+  const myActive = active(myR);
+  const myBefore = strengthOf(myActive);
+  const out = [];
+  const consider = (P, scenario, giveKeys, getKeys, needPartnerGain, needMyGain) => {
+    if (!giveKeys.length || !getKeys.length) return;
+    const f = fairness(getKeys, giveKeys);
+    if (f.wonBy > 0.06) return;
+    const gp = getKeys.filter(k => !k.startsWith('pk:')), sp = giveKeys.filter(k => !k.startsWith('pk:'));
+    const pBefore = strengthOf(active(S.rosterById[P]));
+    const pAfter = strengthOf(afterMoves(P, gp, sp).active);
+    const theirDelta = pAfter - pBefore;
+    if (needPartnerGain != null && theirDelta < needPartnerGain) return;
+    const myDelta = strengthOf(afterMoves(me, sp, gp).active) - myBefore;
+    if (needMyGain != null && myDelta < needMyGain) return;
+    const st = teamStatus(P);
+    // Roster spots: every extra body in has to be met by a drop (injured reserve and taxi aside).
+    const theirOver = afterMoves(P, gp, sp).active.length - activeCap();
+    const myOver = afterMoves(me, sp, gp).active.length - activeCap();
+    const score = f.g / 1000 + Math.max(0, theirDelta) * 0.4 + (st.mode === 'bubble' ? 1.5 : 0) + (f.favors === 'me' ? 0.5 : 0) +
+      (scenario === 'buy' ? Math.max(0, myDelta) * 0.5 : 0);
+    out.push({ P, scenario, give: giveKeys, get: getKeys, f, theirDelta, myDelta, st, score, theirOver, myOver });
   };
-  const line = (rid, gives, gets) => {
-    const before = lineupStrength(active(S.rosterById[rid] || {}));
-    const aft = lineupStrength(after(rid, gives, gets));
-    const d = aft - before;
-    const ros = (S.rosterById[rid].players || []).length - gives.filter(k => !k.startsWith('pk:')).length + gets.filter(k => !k.startsWith('pk:')).length;
-    const cap = (S.league.roster_positions || []).filter(x => x !== 'IR' && x !== 'TAXI').length + ((S.league.settings || {}).reserve_slots || 0) + ((S.league.settings || {}).taxi_slots || 0);
-    return `<div>${esc(teamName(rid))}: best six ${f1(before)} → ${f1(aft)} a day <span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : '−'}${f1(Math.abs(d))}</span>${
-      ros > cap ? ` <span class="down">· ${ros - cap} over the roster limit</span>` : ''}</div>`;
-  };
-  return `<div class="tr-impact"><div class="meta" style="margin-bottom:2px">Lineup impact</div>${line(T.a, ga, gb)}${line(T.b, gb, ga)}</div>`;
+  const partners = rosterIds().filter(t => t !== me);
+  if (plan === 'sell') {
+    // Win-now pieces: in or past their prime, producing, short of franchise value.
+    const vets = myActive.filter(p => helps(p) && age(p) >= 25 && valOf(p) >= 150 && valOf(p) <= 3500)
+      .sort((a, b) => fpg(b) - fpg(a)).slice(0, 7);
+    const gives = combos(vets, 2);
+    partners.filter(P => teamStatus(P).buyer).forEach(P => {
+      const pr = S.rosterById[P];
+      const theirSix = new Set(bestLineup(Object.fromEntries(active(pr).filter(p => !isOut(p)).map(p => [p, fpg(p)]))).slots.map(x => x.pid));
+      const picks = picksOf(P).filter(k => pickValue(k) >= 150).sort((a, b) => pickValue(b) - pickValue(a)).slice(0, 9);
+      const young = (pr.players || []).filter(p => age(p) <= 23 && !theirSix.has(p) && !isOut(p) && valOf(p) >= 300)
+        .sort((a, b) => valOf(b) - valOf(a)).slice(0, 4);
+      const hurt = (pr.players || []).filter(p => isOut(p) && age(p) <= 27 && valOf(p) >= 800).sort((a, b) => valOf(b) - valOf(a)).slice(0, 3);
+      gives.forEach(g => {
+        combos(picks.concat(young), 2).forEach(get => {
+          consider(P, get.some(k => k.startsWith('pk:')) ? 'sell' : 'young', g, get, 0.8, null);
+        });
+        hurt.forEach(h => { consider(P, 'injured', g, [h], 0.8, null); picks.slice(0, 4).forEach(k => consider(P, 'injured', g, [h, k], 0.8, null)); });
+      });
+    });
+  } else {
+    const mySix = new Set(bestLineup(Object.fromEntries(myActive.filter(p => !isOut(p)).map(p => [p, fpg(p)]))).slots.map(x => x.pid));
+    const myPicks = picksOf(me).filter(k => pickValue(k) >= 150).sort((a, b) => pickValue(b) - pickValue(a)).slice(0, 6);
+    const myYoung = (myR.players || []).filter(p => age(p) <= 23 && !mySix.has(p) && valOf(p) >= 300).sort((a, b) => valOf(b) - valOf(a)).slice(0, 4);
+    const gives = combos(myPicks.concat(myYoung), 2);
+    partners.filter(P => !teamStatus(P).buyer || teamStatus(P).mode === 'bubble').forEach(P => {
+      const st = teamStatus(P);
+      const vets = active(S.rosterById[P]).filter(p => helps(p) && age(p) >= 25 && valOf(p) <= 4500).sort((a, b) => fpg(b) - fpg(a)).slice(0, 5);
+      vets.forEach(v => gives.forEach(g => consider(P, 'buy', g, [v], st.buyer ? 0 : null, 1.0)));
+    });
+  }
+  // Consolidate, either plan: two of your rotation players for one better, younger one.
+  const mids = myActive.filter(p => helps(p) && valOf(p) >= 400 && valOf(p) <= 3000).sort((a, b) => valOf(b) - valOf(a)).slice(0, 6);
+  partners.forEach(P => {
+    const targets = (S.rosterById[P].players || []).filter(p => !isOut(p) && age(p) <= 26 && valOf(p) >= 1500).sort((a, b) => valOf(b) - valOf(a)).slice(0, 4);
+    const rebuilding = !teamStatus(P).buyer;
+    combos(mids, 2).filter(c => c.length === 2).forEach(g => targets.forEach(t => {
+      if (valOf(t) <= Math.max(...g.map(valOf))) return;
+      // A team out of the race takes two-for-one only if it gets younger doing it.
+      if (rebuilding && g.reduce((a, p) => a + age(p), 0) / g.length > age(t)) return;
+      consider(P, 'consolidate', g, [t], 0.5, plan === 'buy' ? 0 : null);
+    }));
+  });
+
+  // Variety: the best of each kind first, then the best with each team not yet shown, then
+  // the rest — two per team at most, and no player offered in more than four (often one
+  // player is the whole market, and seeing who'd pay most for him is the point). Bubble
+  // teams come before contenders: they need the help most.
+  out.sort((a, b) => b.score - a.score);
+  const kinds = ['sell', 'young', 'injured', 'consolidate', 'buy'];
+  const picked = [], perP = {}, perGive = {};
+  const ok = t => !picked.includes(t) && (perP[t.P] || 0) < 2 && !t.give.some(k => (perGive[k] || 0) >= 4);
+  const rankP = P => ({ bubble: 0, contend: 1, out: 2 })[teamStatus(P).mode];
+  const take = t => { picked.push(t); perP[t.P] = (perP[t.P] || 0) + 1; t.give.forEach(k => perGive[k] = (perGive[k] || 0) + 1); };
+  kinds.forEach(k => { const t = out.find(x => x.scenario === k && ok(x)); if (t) take(t); });
+  partners.slice().sort((a, b) => rankP(a) - rankP(b)).forEach(P => { if (picked.length < 7 && !perP[P]) { const t = out.find(x => x.P === P && ok(x)); if (t) take(t); } });
+  out.forEach(t => { if (picked.length < 7 && ok(t)) take(t); });
+  return picked.sort((a, b) => kinds.indexOf(a.scenario) - kinds.indexOf(b.scenario) || b.score - a.score);
+}
+const SCENARIO_LABEL = { sell: 'Sell for picks', young: 'Get younger', injured: 'Buy the injured', consolidate: 'Consolidate', buy: 'Buy for the run' };
+function keyName(k) { return k.startsWith('pk:') ? esc(pickLabel(k)) : pLink(k) + injHtml(k); }
+function keyNames(ks) { return ks.map(keyName).join(', '); }
+function plainNames(ks) { return ks.map(k => k.startsWith('pk:') ? pickLabel(k) : shortName(k)).join(' and '); }
+function suggestionWhy(t) {
+  const P = esc(teamName(t.P));
+  const gp = t.get.filter(k => !k.startsWith('pk:')), gk = t.get.filter(k => k.startsWith('pk:'));
+  const sp = t.give.filter(k => !k.startsWith('pk:'));
+  const d = `+${f1(t.theirDelta)}`;
+  const ages = sp.map(p => Math.floor(ageOf(p) || 0)).filter(Boolean);
+  switch (t.scenario) {
+    case 'sell': return `<b>${P}</b> is ${esc(t.st.text)}. ${esc(plainNames(sp))} ${sp.length > 1 ? 'add' : 'adds'} <b>${d}</b> to their best six a day for the push;
+      you turn ${ages.length ? (ages.length > 1 ? 'players aged ' + ages.join(' and ') : 'a ' + ages[0] + '-year-old') : 'win-now pieces'} into ${esc(plainNames(t.get))} for the rebuild.`;
+    case 'young': return `<b>${P}</b> is ${esc(t.st.text)} and needs help now. ${esc(plainNames(gp))} (${gp.map(p => Math.floor(ageOf(p) || 0)).join(', ')}) ${gp.length > 1 ? "aren't" : "isn't"} in their
+      best six, so they lose nothing today and gain <b>${d}</b> a day; you get younger at no cost in value.`;
+    case 'injured': return `${esc(plainNames(gp))} is out hurt — no help to <b>${P}</b>'s run (${esc(t.st.text)}). ${esc(plainNames(sp))} ${sp.length > 1 ? 'play now and add' : 'plays now and adds'}
+      <b>${d}</b> to their best six a day; you take on the injury and the years.${gk.length ? ' The pick evens it up.' : ''}`;
+    case 'consolidate': return `Two of your rotation players for one better${
+      gp.every(p => (ageOf(p) || 99) < Math.min(...sp.map(x => ageOf(x) || 0))) ? ', younger' : ''} one (${esc(plainNames(gp))}). <b>${P}</b> gains depth (<b>${d}</b> a day); you free a roster spot
+      and hold one stronger asset${t.myDelta < -0.05 ? ` (your best six ${f1(t.myDelta)} a day)` : ''}.`;
+    case 'buy': return `<b>${P}</b> is ${esc(t.st.text)}. ${esc(plainNames(gp))} adds <b>+${f1(t.myDelta)}</b> to your best six a day for the run;
+      they get future value for a player they won't need.`;
+  }
+  return '';
+}
+function suggestionsHtml() {
+  const me = S.me && S.me.rid;
+  if (!me) return '';
+  const open = S.suggOpen != null ? S.suggOpen : !S.tb.assets.length;
+  const st = teamStatus(me);
+  const plan = myPlan();
+  let html = `<details class="sugg" ${open ? 'open' : ''} ontoggle="S.suggOpen=this.open"><summary class="detail-title" style="cursor:pointer">Trades worth offering</summary>
+    <div class="tb-meta" style="margin:-4px 0 8px">You're ${esc(st.text)}. Plan:</div>
+    <div class="chips">${[['auto', `Auto (${st.buyer ? 'buy' : 'sell'})`], ['sell', 'Sell — picks & youth'], ['buy', 'Buy — win now']].map(([v, l]) =>
+      `<button class="chip ${(S.plan || 'auto') === v ? 'active' : ''}" onclick="setPlan('${v}')">${l}</button>`).join('')}</div>`;
+  if (!S.sugg || S.suggFor !== me + plan) { S.sugg = suggestTrades(); S.suggFor = me + plan; }
+  const list = S.sugg;
+  if (!list.length) html += `<div class="empty">No trade clears the fairness bar right now — every match either overpays or doesn't help the other side's lineup.</div>`;
+  html += `<div class="list-stack">` + list.map((t, i) => `<div class="trade-card">
+      <div class="tx-top"><span class="tx-badge trade">${SCENARIO_LABEL[t.scenario]}</span><span class="tx-badge">with ${esc(teamName(t.P))}</span>
+        <span class="verdict ${t.st.mode}">${t.st.mode === 'out' ? 'out of it' : t.st.mode}</span></div>
+      <div class="trade-side"><span class="trade-arrow get">You get</span><span class="trade-assets">${keyNames(t.get)}</span></div>
+      <div class="trade-side"><span class="trade-arrow give">You send</span><span class="trade-assets">${keyNames(t.give)}</span></div>
+      <div class="trade-calc-line">Trade grade: <span class="tb-grade ${tbGradeClass(t.f.grade)}">${t.f.grade}</span> <span class="tb-meta">${
+        t.f.favors === 'even' ? 'Even — fair for both' : (t.f.favors === 'me' ? 'You +' : esc(teamName(t.P)) + ' +') + Math.round(t.f.wonBy * 100) + '%'}</span>
+        <button class="cancel-btn" style="margin-left:auto;padding:5px 11px" onclick="loadSuggestion(${i})">Open in builder</button></div>
+      <div class="trade-why">${suggestionWhy(t)}${t.theirOver > 0 ? ` ${esc(teamName(t.P))} would need to drop ${t.theirOver === 1 ? 'a player' : t.theirOver + ' players'} to fit it.` : ''}${
+        t.myOver > 0 ? ` You'd need to drop ${t.myOver === 1 ? 'a player' : t.myOver}.` : ''}</div></div>`).join('') + `</div>
+    <p class="note">Each one is within 6% on value and has to make sense for the other team: a buyer's best six gets better, a seller comes out with
+      future value. Bubble teams — near the playoff line — are favored for selling, since they need the help most.</p></details>`;
+  return html;
+}
+function loadSuggestion(i) {
+  const t = S.sugg[i];
+  const me = S.me.rid;
+  const asset = (k, from, to) => k.startsWith('pk:')
+    ? { kind: 'pick', key: k, from, to, tier: pickSlot(parsePick(k).season, parsePick(k).orig) ? null : 'Mid', slot: null }
+    : { kind: 'player', pid: k, from, to };
+  S.tb = { teams: [me, t.P], assets: t.give.map(k => asset(k, me, t.P)).concat(t.get.map(k => asset(k, t.P, me))), search: '', pending: null };
+  S.suggOpen = false;
+  tbRender();
+  window.scrollTo(0, 0);
 }
 
 /* =========================================================================================
@@ -2005,6 +2543,8 @@ async function openTeam(rid) {
     return;
   }
   S.me = resolveMe();
+  S.tbTap = store.get('bb.tbTap') || 'add';
+  S.plan = store.get('bb.plan') || 'auto';
   const nav = store.getJSON('bb.nav');
   if (nav && nav.tab) { S.tab = nav.tab; Object.assign(S.sub, nav.sub || {}); }
   if (!NAV.some(n => n.id === S.tab)) S.tab = 'league';
