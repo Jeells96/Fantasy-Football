@@ -1308,7 +1308,9 @@ async function viewMatchups(live) {
 function paintMatchups(w, live) {
   const rows = S.matchups[w] || [];
   const done = w < S.curWeek;
-  const med = (S.league.settings || {}).league_average_match ? median(rows.map(r => r.points || 0)) : null;
+  // The median is a regular-season game only; playoff weeks are head-to-head and nothing else.
+  const inPlayoffs = w >= (Number((S.league.settings || {}).playoff_week_start) || 99);
+  const med = (S.league.settings || {}).league_average_match && !inPlayoffs ? median(rows.map(r => r.points || 0)) : null;
   const pairs = {};
   rows.forEach(r => { if (r.matchup_id != null) (pairs[r.matchup_id] = pairs[r.matchup_id] || []).push(r); });
   const list = Object.keys(pairs).map(k => pairs[k]).sort((a, b) =>

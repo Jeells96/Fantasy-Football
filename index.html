@@ -983,6 +983,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .mode-btn.active { background:var(--accent); border-color:var(--accent); color:#000; font-weight:600; }
 
 .tb-teams { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+.pk-final { font-family:'DM Mono',monospace; font-size:.52rem; letter-spacing:1px; color:var(--green); margin-top:2px; }
 /* Team strengths & weaknesses in the builder: a collapsed section, one card per team. */
 details.tb-sw { margin-bottom:14px; }
 details.tb-sw > summary { list-style:none; cursor:pointer; margin:0 0 10px; }
@@ -2884,6 +2885,19 @@ function renderDraftBoard() {
   }
 
   const nextYear = Number(state.league && state.league.season) + 1;
+  /* The board opens on this season's draft until next year's order is fully set by the
+     bracket; from then on it opens on next year's, where the action now is. A year you
+     pick yourself always wins. The order needs points possible, so it's fetched first. */
+  if (!state.draftYearChosen && Number(year) < nextYear && years.some(y => Number(y) === nextYear)) {
+    const res = state.draftOrder ? leagueDraftOrder() : null;
+    if (res && res.bracketDone) { year = nextYear; state.selectedDraftYear = nextYear; }
+    else if (!state.draftOrder && !state.draftOrderLoading) {
+      loadDraftOrder().then(() => {
+        const r = leagueDraftOrder();
+        if (r && r.bracketDone && !state.draftYearChosen && viewActive('draft', 'board')) renderDraftBoard();
+      }).catch(() => {});
+    }
+  }
   const detail = state.draftDetails[String(year)];
   const hasExactDraftOrder = !!(detail && detail.slot_to_roster_id);
 
@@ -3000,6 +3014,7 @@ function realDraftBoardHtml(year, detail) {
 }
 
 function selectDraftYear(year) {
+  state.draftYearChosen = true;
   state.selectedDraftYear = Number(year) || year;
   renderDraftBoard();
 }
@@ -4057,9 +4072,24 @@ function estimatedPickSlots(year) {
   return Object.fromEntries(res.order.map(o => [String(o.id), o.pick]));
 }
 
+// Slots the bracket has already settled for the upcoming draft (see leagueDraftOrder).
+function lockedPickSlots(year) {
+  const nextSeason = Number(state.league && state.league.season) + 1;
+  if (Number(year) !== nextSeason) return null;
+  const res = leagueDraftOrder();
+  if (!res) return null;
+  return Object.fromEntries(res.order.filter(o => o.locked).map(o => [String(o.id), o.pick]));
+}
+
 function coachPicks(rosterId) {
   const nt = state.rosters.length || 12;
   return getAllOwnedPicks(rosterId).map(p => {
+    // A slot the bracket has settled is as good as a published one: exact from here on.
+    if (!p.exactSlot) {
+      const lk = lockedPickSlots(p.year);
+      const slot = lk && lk[String(p.originalRosterId)];
+      if (slot) p = Object.assign({}, p, { exactSlot: p.round + '.' + String(slot).padStart(2, '0'), overall: (p.round - 1) * nt + slot });
+    }
     const ord = ROUND_ORD[p.round];
     const estimates = !p.exactSlot ? estimatedPickSlots(p.year) : null;
     const projectedSlot = estimates && estimates[String(p.originalRosterId)];
@@ -7230,52 +7260,74 @@ function leagueDraftOrder() {
   if (!ids.some(id => d.stats[id] && d.stats[id].weeks > 0)) return null;
 
   const possible = id => d.stats[id] ? d.stats[id].possible : 0;
+  const byPossible = (a, b) => possible(a) - possible(b);
   const wb = d.winners || [];
-  const champMatch = wb.find(m => m.p === 1);
-  const champ = champMatch && champMatch.w ? String(champMatch.w) : null;
-  const runnerUp = champMatch && champ ? [champMatch.t1, champMatch.t2].map(String).find(x => x && x !== champ) : null;
 
-  // Nothing is final until a champion is crowned — project everyone off points possible.
-  if (!champ || !runnerUp) {
+  /* Locked a group at a time, as the bracket settles it. Points possible counts only the
+     regular season, so once the bracket is seeded the teams that missed the playoffs can
+     no longer move: picks 1–4 are final from the first playoff week. The semifinals then
+     split the playoff teams into the two who play for 3rd (picks 5–6) and the finalists
+     (7–8); the 3rd-place game orders 5–6 and the final orders 7–8. Until a group is
+     settled its teams are projected on points possible, and say so. */
+  const seeded = wb.filter(m => (m.r || 1) === 1);
+  const started = seeded.length > 0 && seeded.every(m => m.t1 && m.t2);
+  if (!started) {
     return {
-      bracketDone: false,
-      order: ids.slice().sort((a, b) => possible(a) - possible(b))
-        .map((id, i) => ({ id: id, pick: i + 1, basis: possible(id).toFixed(0) + ' pts possible (projected)' }))
+      bracketDone: false, started: false, lockedCount: 0,
+      order: ids.slice().sort(byPossible)
+        .map((id, i) => ({ id: id, pick: i + 1, locked: false, basis: possible(id).toFixed(0) + ' pts possible (projected)' }))
     };
   }
 
   const playoffSet = {};
-  wb.filter(m => (m.r || 1) === 1).forEach(m => { [m.t1, m.t2].forEach(x => { if (x) playoffSet[String(x)] = 1; }); });
+  wb.forEach(m => { [m.t1, m.t2].forEach(x => { if (x) playoffSet[String(x)] = 1; }); });
 
   const order = [];
-  // Picks 1–4: non-playoff teams, worst points possible first.
-  ids.filter(id => !playoffSet[id]).sort((a, b) => possible(a) - possible(b))
-    .forEach(id => order.push({ id: id, pick: order.length + 1, basis: 'Missed playoffs · ' + possible(id).toFixed(0) + ' pts possible' }));
+  const push = (id, locked, basis) => order.push({ id: String(id), pick: order.length + 1, locked: locked, basis: basis });
 
-  /* Picks 5–6: the two semifinal losers, split by points possible in the 3rd-place game
-     and nothing else — the one week of the playoffs that counts towards this order. */
+  // Picks 1–4: non-playoff teams, worst points possible first — final once seeded.
+  ids.filter(id => !playoffSet[id]).sort(byPossible)
+    .forEach(id => push(id, true, 'Missed playoffs · ' + possible(id).toFixed(0) + ' pts possible'));
+
+  const champMatch = wb.find(m => m.p === 1);
   const thirdMatch = wb.find(m => m.p === 3);
-  const thirdWeek = thirdMatch ? d.pstart + ((thirdMatch.r || 2) - 1) : null;
-  const losers = Object.keys(playoffSet).filter(id => id !== champ && id !== runnerUp);
-  const thirdRows = (thirdWeek && d.byWeek[thirdWeek]) || [];
-  const gameRow = id => thirdRows.find(x => String(x.roster_id) === id);
-  /* Both sides have to be measured the same way. If either team's row for that week is
-     missing, one figure would be a single game and the other a whole season — a
-     hundred-odd points against two thousand — and the order would come out of that
-     mismatch rather than the game. Fall back for both or neither. */
-  const haveGame = losers.length > 0 && losers.every(id => gameRow(id));
-  const gamePP = id => haveGame ? bestBallPoints(gameRow(id).players_points || {}) : possible(id);
-  losers.sort((a, b) => gamePP(a) - gamePP(b))
-    .forEach(id => order.push({
-      id: id, pick: order.length + 1,
-      basis: haveGame
-        ? '3rd-place game · ' + gamePP(id).toFixed(0) + ' pts possible in that matchup'
-        : 'Semifinal loser · no 3rd-place game found, ranked on ' + possible(id).toFixed(0) + ' regular-season pts possible'
-    }));
+  const finalists = champMatch && champMatch.t1 && champMatch.t2 ? [String(champMatch.t1), String(champMatch.t2)] : null;
+  const playoffIds = Object.keys(playoffSet);
 
-  order.push({ id: runnerUp, pick: order.length + 1, basis: 'Runner-up' });
-  order.push({ id: champ, pick: order.length + 1, basis: 'Champion' });
-  return { bracketDone: true, order: order };
+  if (!finalists) {
+    // Semifinals still to be decided: all four playoff teams projected together.
+    playoffIds.sort(byPossible).forEach(id =>
+      push(id, false, 'In the playoffs · ' + possible(id).toFixed(0) + ' pts possible (projected until the bracket settles)'));
+  } else {
+    /* Picks 5–6: the two semifinal losers, split by points possible in the 3rd-place game
+       and nothing else — the one week of the playoffs that counts towards this order. */
+    const losers = playoffIds.filter(id => finalists.indexOf(id) === -1);
+    const thirdWeek = thirdMatch ? d.pstart + ((thirdMatch.r || 2) - 1) : null;
+    const thirdRows = (thirdWeek && d.byWeek[thirdWeek]) || [];
+    const gameRow = id => thirdRows.find(x => String(x.roster_id) === id);
+    const thirdDone = !!(thirdMatch && thirdMatch.w);
+    /* Both sides have to be measured the same way. If either team's row for that week is
+       missing, one figure would be a single game and the other a whole season — a
+       hundred-odd points against two thousand — and the order would come out of that
+       mismatch rather than the game. Fall back for both or neither. */
+    const haveGame = thirdDone && losers.length > 0 && losers.every(id => gameRow(id));
+    const gamePP = id => haveGame ? bestBallPoints(gameRow(id).players_points || {}) : possible(id);
+    losers.sort((a, b) => gamePP(a) - gamePP(b)).forEach(id => push(id, thirdDone,
+      !thirdDone ? 'Semifinal loser · set by the 3rd-place game (projected on ' + possible(id).toFixed(0) + ' pts possible)'
+      : haveGame ? '3rd-place game · ' + gamePP(id).toFixed(0) + ' pts possible in that matchup'
+      : 'Semifinal loser · no 3rd-place game found, ranked on ' + possible(id).toFixed(0) + ' regular-season pts possible'));
+
+    // Picks 7–8: runner-up then champion, once the final is played.
+    const champ = champMatch.w ? String(champMatch.w) : null;
+    if (champ) {
+      push(finalists.find(x => x !== champ), true, 'Runner-up');
+      push(champ, true, 'Champion');
+    } else {
+      finalists.slice().sort(byPossible).forEach(id => push(id, false, 'In the final · 7th or 8th, set by the result'));
+    }
+  }
+  const lockedCount = order.filter(o => o.locked).length;
+  return { bracketDone: lockedCount === order.length, started: true, lockedCount: lockedCount, order: order };
 }
 
 function draftOrderHtml() {
@@ -7290,6 +7342,9 @@ function draftOrderHtml() {
       Picks 1–4 go to the four non-playoff teams, worst <b>points&nbsp;possible</b> picking first.
       Picks 5–8 go to the playoff teams by finish: champion picks last (8th), runner-up 7th, and the
       two semifinal losers take 5th &amp; 6th by their points possible in the 3rd-place game itself.
+      Points possible counts the regular season only, so picks 1–4 lock the moment the playoffs
+      begin; 5–6 lock after the 3rd-place game and 7–8 after the final. Once every slot is set,
+      the Draft board opens on next year's draft and these picks count as exact everywhere.
       Holders shown include every trade Sleeper has recorded.
     </div>
   </details>`;
@@ -7305,9 +7360,12 @@ function draftOrderHtml() {
     ? 'live, including the active week'
     : 'completed weeks through week ' + Math.max(0, d.throughWeek);
 
+  const locked = res.lockedCount || 0;
   let html = `<div class="info-banner">${bracketDone
-    ? `Final order — the bracket is complete, so these slots are locked. Based on ${through}.`
-    : `Projected order — the playoffs haven't finished, so slots can still move. Based on ${through}.`}</div>` + rules;
+    ? `Final order — the bracket is complete, so every slot is locked.`
+    : res.started
+      ? `The playoffs have started: ${locked === 1 ? 'pick 1 is' : 'picks 1–' + locked + ' are'} final${locked ? '' : ''} (marked FINAL). The rest are projected until the bracket settles them. Based on ${through}.`
+      : `Projected order — the regular season isn't over, so slots can still move. Based on ${through}.`}</div>` + rules;
 
   /* Points possible decides this order, so the working is available here too: every team,
      week by week, with the lineup that produced each week's figure. Folded away by
@@ -7360,7 +7418,7 @@ function draftOrderHtml() {
   const draftYear = Number(state.league.season) + 1;
 
   html += `<div class="draft-board"><table class="board-table"><thead><tr>
-      <th>Pick</th><th>Holder</th><th>${bracketDone ? 'Why' : 'Projected on'}</th>
+      <th>Pick</th><th>Holder</th><th>${bracketDone ? 'Why' : 'Why / projected on'}</th>
     </tr></thead><tbody>`;
   for (let round = 1; round <= rounds; round++) {
     html += `<tr class="round-header"><td colspan="3">Round ${round}</td></tr>`;
@@ -7369,7 +7427,7 @@ function draftOrderHtml() {
       const owner = getCurrentOwnerForPick(draftYear, o.id, round);
       const traded = String(owner) !== String(o.id);
       html += `<tr>
-        <td class="pick-num">${round}.${String(o.pick).padStart(2, '0')}</td>
+        <td class="pick-num">${round}.${String(o.pick).padStart(2, '0')}${!bracketDone && o.locked ? '<div class="pk-final">FINAL</div>' : ''}</td>
         <td class="team-cell">${teamLink(owner, true)}${traded ? `<div class="tb-meta">from ${escHtml(teamName(o.id))}</div>` : ''}</td>
         <td class="tb-meta">${o.basis}</td>
       </tr>`;
@@ -7563,7 +7621,14 @@ function standingsRows() {
    it decides half of everyone's record — worth seeing while the week is live. Each team's
    figure is its projected final, which is simply its actual score once everyone has
    played, and the median of an even league is the average of the two middle figures. */
+/* The median is a regular-season game only: playoff weeks are head-to-head and nothing
+   else, so from playoff_week_start on there is no median to show or to beat. */
+function isPlayoffWeek(week) {
+  const ps = Number(((state.league && state.league.settings) || {}).playoff_week_start) || 15;
+  return Number(week) >= ps;
+}
 function weekMedian(week) {
+  if (isPlayoffWeek(week)) return null;
   const all = (state.matchupsByWeek[week] || []).filter(m => m && m.roster_id != null);
   if (all.length < 2) return null;
   const rows = all.map(m => ({
@@ -9082,6 +9147,7 @@ function liveLeaderRows() {
    from the live rows rather than weekMedian(), which reads the matchups cache the Live
    tab doesn't load. */
 function liveMedianAbove() {
+  if (isPlayoffWeek(currentNflWeek())) return {};
   const sl = state.live.sl;
   const all = (sl && sl.all) || [];
   if (all.length < 2) return {};
