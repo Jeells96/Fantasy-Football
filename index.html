@@ -9473,12 +9473,16 @@ function livePaint() {
      otherwise the counts would describe plays the filter has already removed. */
   const sel = L.game ? liveGameById(L.game) : null;
   if (L.game && !sel) L.game = '';
-  /* Newest first. play_time only has one-second resolution and roughly one play in
-     twelve shares its second with another, so a tie is settled by which arrived later —
-     otherwise a play that just landed could sort underneath one already on screen. */
+  /* Newest to arrive first, then newest by play time within an arrival. Sorting by play
+     time alone let a play land BELOW ones already on screen: Sleeper delivers each game
+     with its own delay, so a play from a minute ago in one game can arrive after a play
+     from ten seconds ago in another, and slotted in by its time it opened a gap of old
+     plays above it. Every fetch that brings plays is one batch, so a batch is exactly
+     "what just landed", and it always goes on top. The first load is a single batch, so
+     it still reads in play-time order. */
   const all = Object.keys(L.plays).map(k => L.plays[k])
     .filter(e => !L.game || e.game === L.game)
-    .sort((a, b) => b.ts - a.ts || (b.batch || 0) - (a.batch || 0));
+    .sort((a, b) => (b.batch || 0) - (a.batch || 0) || b.ts - a.ts);
   const owners = e => e.players.filter(p => p.owner).map(p => String(p.owner));
   const keep = e => {
     if (L.filter === 'all') return true;
