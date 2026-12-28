@@ -85,6 +85,15 @@ body.chrome-bare .content { padding-top:calc(12px + env(safe-area-inset-top)); }
   color:var(--muted); cursor:pointer; }
 .subnav-gear svg { width:15px; height:15px; fill:currentColor; }
 .subnav-gear:active { background:rgba(255,255,255,.07); }
+/* The sub-tab row: views scroll inside it, the icons on the right never move. */
+#subnav { overflow:hidden; padding-right:3px; }
+#subnav .subnav-scroll { display:flex; gap:3px; flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none; }
+#subnav .subnav-scroll::-webkit-scrollbar { display:none; }
+#subnav .subnav-icons { display:flex; align-items:center; gap:2px; flex:none; padding-left:4px; margin-left:2px;
+  border-left:1px solid var(--border); }
+.subnav-ball { text-decoration:none; }
+.subnav-ball svg { fill:none !important; stroke:currentColor; stroke-width:1.6; width:17px !important; height:17px !important; }
+.subnav-ball:hover, .subnav-ball:active { color:#e8a04a; }
 
 .header-id { min-width:0; }
 
@@ -1131,6 +1140,16 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
   color:var(--accent); font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
   text-transform:uppercase; padding:3px 7px; cursor:pointer; }
 .lv-slide { touch-action:pan-y; }
+/* Into and out of the full-screen feed: a button each way, not only the second tap on League. */
+.lv-full { margin-left:auto; display:inline-flex; align-items:center; gap:4px; background:none; border:1px solid var(--border);
+  border-radius:7px; color:var(--muted); font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:.5px;
+  text-transform:uppercase; padding:3px 7px; cursor:pointer; white-space:nowrap; }
+.lv-full svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:2.2; }
+.lv-clear + .lv-full { margin-left:4px; }
+.live-board-focus { position:relative; }
+.lv-exit { position:absolute; right:4px; top:50%; transform:translateY(-50%); z-index:2; background:var(--card);
+  border:1px solid var(--border); border-radius:999px; color:var(--text); font-family:'DM Mono',monospace; font-size:.6rem;
+  letter-spacing:.5px; text-transform:uppercase; padding:4px 10px; cursor:pointer; box-shadow:-10px 0 12px var(--bg); }
 .live-board-rows { }
 
 /* NFL scoreboard: live games first, then finished, then kickoffs — scrolls on its own so
@@ -1555,8 +1574,17 @@ body.who-asking .bottom-nav, body.who-asking .header { display:none; }
 .ffn-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 0; border-bottom:1px solid rgba(30,39,64,.55); font-size:.88rem; }
 .ffn-row input { width:20px; height:20px; accent-color:var(--accent); flex:none; }
 .ffn-main { font-weight:600; border-bottom:none; }
+.ffn-slot { flex:0 0 38px; font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted); letter-spacing:.5px; }
+.ffn-name { flex:1; min-width:0; }
+.ffn-list .ms-sec { margin-top:10px; }
+.ffn-sec { display:flex; align-items:center; gap:8px; }
+.ffn-allrow { margin:0 0 4px; }
+.ffn-quick { margin-left:auto; display:inline-flex; gap:4px; }
+.ffn-quick button { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:999px; color:var(--muted);
+  font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.4px; text-transform:uppercase; padding:3px 8px; cursor:pointer; }
+.ffn-quick button:active { background:rgba(232,200,74,.15); color:var(--accent); }
 .ffn-off { opacity:.45; }
-body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
+body.no-admin #settingsBtn, body.no-admin .subnav-gear:not(.subnav-ball) { display:none; }
 /* FA year, tucked under the slot letters in a roster row. Commissioner-only. */
 .ms-fa { display:block; font-size:9px; line-height:1.1; margin-top:2px; font-weight:600; letter-spacing:.02em; }
 .ms-fa a { color:var(--accent); text-decoration:underline; }
@@ -2310,9 +2338,7 @@ const NAV = [
       { id:'activity', label:'Activity' },
       { id:'players',  label:'Players'  },
       { id:'matchups', label:'Matchups' },
-      { id:'notes',    label:'Notes'    },
-      // Not a view here: the basketball league is its own page.
-      { id:'basketball', label:'Basketball', href:'basketball.html' } ],
+      { id:'notes',    label:'Notes'    } ],
     icon:'<path d="M4 6h16M4 12h16M4 18h10"/>' }
 ];
 
@@ -2459,13 +2485,16 @@ function renderNav() {
 
   const sub = document.getElementById('subnav');
   if (sub) {
+    /* The section's views scroll on their own; the basketball league and settings stay
+       pinned at the right, so neither can scroll out of reach on a narrow phone. */
     sub.innerHTML = (entry && entry.subs.length > 1)
-      ? entry.subs.map(s => s.href
+      ? `<div class="subnav-scroll">` + entry.subs.map(s => s.href
           ? `<a class="seg-btn seg-link" href="${s.href}">${s.label}</a>`
           : `<button class="seg-btn ${state.navSub[tab] === s.id ? 'active' : ''}"
-          onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('') +
+          onclick="showTab('${tab}','${s.id}')">${s.label}</button>`).join('') + `</div><div class="subnav-icons">
+        <a class="subnav-gear subnav-ball" href="basketball.html" title="Basketball league" aria-label="Basketball league"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3 2.6 3 10.2 0 12.8M18.4 5.6c-3 2.6-3 10.2 0 12.8"/></svg></a>` +
         (slim ? `<button class="subnav-gear" title="League settings" aria-label="League settings"
-            onclick="showTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5Zm7.4-2.6a7.6 7.6 0 0 0 0-1.8l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-1.6-.9l-.3-2.4h-4l-.3 2.4a7.5 7.5 0 0 0-1.6.9l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 1.8l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 1.6.9l.3 2.4h4l.3-2.4a7.5 7.5 0 0 0 1.6-.9l2.3 1 2-3.4Z"/></svg></button>` : '')
+            onclick="showTab('settings')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5Zm7.4-2.6a7.6 7.6 0 0 0 0-1.8l2-1.5-2-3.4-2.3 1a7.5 7.5 0 0 0-1.6-.9l-.3-2.4h-4l-.3 2.4a7.5 7.5 0 0 0-1.6.9l-2.3-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 1.8l-2 1.5 2 3.4 2.3-1a7.5 7.5 0 0 0 1.6.9l.3 2.4h4l.3-2.4a7.5 7.5 0 0 0 1.6-.9l2.3 1 2-3.4Z"/></svg></button>` : '') + `</div>`
       : '';
   }
 
@@ -2794,6 +2823,26 @@ async function ffnMute(pid, muted) {
     await ffnDb().set({ subs: { [id]: { muted: { [pid]: muted ? true : firebase.firestore.FieldValue.delete() } } } }, { merge: true });
   } catch (e) { toast('Could not save: ' + (e.message || e), 'err'); }
 }
+// Tick or untick a whole group at once (ids comma-joined), as a single write.
+async function ffnMuteMany(list, muted) {
+  const pids = String(list || '').split(',').filter(Boolean);
+  if (!pids.length) return;
+  const loc = ffnLocal();
+  loc.muted = loc.muted || {};
+  pids.forEach(pid => { if (muted) loc.muted[pid] = true; else delete loc.muted[pid]; });
+  ffnSave(loc);
+  const panel = document.querySelector('.ffn-panel');
+  const wasOpen = panel && panel.open;
+  paintMyTeamNews();
+  const again = document.querySelector('.ffn-panel');
+  if (again && wasOpen) again.open = true;
+  if (!loc.on || !loc.endpoint) return;
+  const change = {};
+  pids.forEach(pid => { change[pid] = muted ? true : firebase.firestore.FieldValue.delete(); });
+  try { await ffnDb().set({ subs: { [ffnDeviceId()]: { muted: change } } }, { merge: true }); }
+  catch (e) { toast('Could not save: ' + (e.message || e), 'err'); }
+}
+
 // Commissioner only: the switch for everyone.
 async function ffnSetLeague(on) {
   try {
@@ -2808,11 +2857,25 @@ async function ffnSetLeague(on) {
 function ffnPanelHtml(rid) {
   if (String(rid) !== String(myRosterId())) return '';
   const loc = ffnLocal();
+  /* The same order as the team page itself: starters in lineup order, then the bench by
+     position, injured reserve, the taxi squad. Defenses are left out — they have no news. */
+  const LU = rosterLineup(rid);
   const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
   const pids = ((roster && roster.players) || []).map(String)
-    .filter(pid => { const p = state.players[pid]; return p && ['QB','RB','WR','TE'].indexOf(p.position) !== -1; })
-    .sort((a, b) => playerDisplayName(a).localeCompare(playerDisplayName(b)));
+    .filter(pid => { const p = state.players[pid]; return p && ['QB','RB','WR','TE'].indexOf(p.position) !== -1; });
+  const G = LU.split(pids);
   const muted = Object.keys(loc.muted || {}).filter(p => loc.muted[p]).length;
+  const row = (pid, slot) => `<label class="ffn-row">
+        <span class="ffn-slot">${escHtml(slot)}</span>
+        <span class="ffn-name">${escHtml(playerDisplayName(pid))} <span class="tb-meta">${escHtml((state.players[pid] || {}).position || '')}</span></span>
+        <input type="checkbox" ${loc.muted && loc.muted[pid] ? '' : 'checked'} ${loc.on ? '' : 'disabled'}
+          onchange="ffnMute('${pid}', !this.checked)"></label>`;
+  // Quick tick / untick for a whole group, saved as one write.
+  const quick = list => loc.on && list.length ? `<span class="ffn-quick">
+      <button onclick="ffnMuteMany('${list.join(',')}', false)">Tick all</button>
+      <button onclick="ffnMuteMany('${list.join(',')}', true)">Untick all</button></span>` : '';
+  const section = (title, list, slotOf) => list.length
+    ? `<div class="ms-sec ffn-sec">${title} <span class="tb-meta">${list.length}</span>${quick(list)}</div>` + list.map(pid => row(pid, slotOf(pid))).join('') : '';
   return `<details class="ffn-panel">
     <summary><span class="ffn-title">News alerts</span>
       <span class="tb-meta">${loc.on ? 'On for this phone' + (muted ? ' · ' + muted + ' muted' : '') : 'Off for this phone'}</span></summary>
@@ -2820,10 +2883,12 @@ function ffnPanelHtml(rid) {
       <label class="ffn-row ffn-main"><span>Alerts on this phone</span>
         <input type="checkbox" ${loc.on ? 'checked' : ''} onchange="ffnSetPhone(this.checked)"></label>
       <div class="tb-meta" style="margin:2px 0 8px">News about your players, at most once an hour. Untick a player to stop hearing about him.</div>
-      <div class="ffn-list ${loc.on ? '' : 'ffn-off'}">${pids.map(pid => `<label class="ffn-row">
-        <span>${escHtml(playerDisplayName(pid))} <span class="tb-meta">${escHtml((state.players[pid] || {}).position || '')}</span></span>
-        <input type="checkbox" ${loc.muted && loc.muted[pid] ? '' : 'checked'} ${loc.on ? '' : 'disabled'}
-          onchange="ffnMute('${pid}', !this.checked)"></label>`).join('')}</div>
+      ${loc.on ? `<div class="ffn-sec ffn-allrow"><span class="tb-meta">Everyone</span>${quick(pids)}</div>` : ''}
+      <div class="ffn-list ${loc.on ? '' : 'ffn-off'}">${
+        section('Starters', G.starters, pid => LU.slotOf[pid] || '') +
+        section('Bench', G.bench, pid => (state.players[pid] || {}).position || '') +
+        section('Injured reserve', G.ir, () => 'IR') +
+        section('Taxi squad', G.taxi, () => 'TAXI')}</div>
     </div></details>`;
 }
 
@@ -9950,7 +10015,8 @@ function livePaint() {
                : `wk ${sl.week} · ${nLive ? nLive + ' live' : 'no games live'} · score→proj final · tap a row`);
 
     if (L.focus) {
-      scoreLine = `<div class="live-board live-board-focus" id="liveBoard">${liveTickerHtml()}</div>`;
+      scoreLine = `<div class="live-board live-board-focus" id="liveBoard">${liveTickerHtml()}
+        <button class="lv-exit" onclick="event.stopPropagation();liveToggleFocus()" aria-label="Exit full screen">Exit ✕</button></div>`;
     } else {
     scoreLine = `<div class="live-board" id="liveBoard">
       <div class="lv-tabs">
@@ -9960,6 +10026,7 @@ function livePaint() {
         <button class="lv-tab ${L.pane === 'nfl' ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
         <button class="lv-tab ${L.pane === 'leaders' ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
+        <button class="lv-full" onclick="liveToggleFocus()" title="Nothing but the play feed, with a one-line ticker" aria-label="Full screen feed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
       </div>
       <div class="lv-slide">${onLeaders ? liveLeadersHtml() : (onNfl ? liveNflBoardHtml() : page1)}</div>
       <div class="live-cap">
