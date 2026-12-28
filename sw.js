@@ -56,13 +56,26 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'League news', body: event.data && event.data.text() }; }
   const title = data.title || 'League news';
   event.waitUntil((async () => {
-    let id = null;
+    let id = null, ids = [];
     let db = null;
     try {
       db = await openDb();
-      id = await tx(db, 'readwrite', s => s.add({
-        at: Date.now(), title: title, body: data.body || '', url: data.url || './', tag: data.tag || '', read: false
-      }));
+      /* A grouped notification ("News on 3 more of your players") carries its stories in
+         `items`: the phone shows one notification, but the log gets each story on its own. */
+      const items = Array.isArray(data.items) && data.items.length ? data.items : null;
+      if (items) {
+        const at = Date.now();
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i] || {};
+          ids.push(await tx(db, 'readwrite', s => s.add({
+            at: at - i, title: it.title || 'League news', body: it.body || '', url: it.url || data.url || './', tag: it.tag || '', read: false
+          })));
+        }
+      } else {
+        id = await tx(db, 'readwrite', s => s.add({
+          at: Date.now(), title: title, body: data.body || '', url: data.url || './', tag: data.tag || '', read: false
+        }));
+      }
       // Keep only the newest KEEP.
       const all = (await allAlerts(db)).sort((a, b) => b.at - a.at);
       const old = all.slice(KEEP);
@@ -75,7 +88,7 @@ self.addEventListener('push', event => {
         icon: data.icon || 'icon-192.png',
         badge: 'icon-192.png',
         tag: data.tag || 'ffnews',
-        data: { url: data.url || './', logId: id }
+        data: { url: data.url || './', logId: id, logIds: ids }
       });
     } catch (e) {}
     if (db) await syncBadge(db);
@@ -90,9 +103,11 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil((async () => {
     try {
       const db = await openDb();
-      if (d.logId != null) {
+      // Tapping marks its alert read — or, for a grouped one, every story it carried.
+      const marks = (d.logIds && d.logIds.length ? d.logIds : (d.logId != null ? [d.logId] : []));
+      for (const lid of marks) {
         await tx(db, 'readwrite', s => {
-          const r = s.get(d.logId);
+          const r = s.get(lid);
           r.onsuccess = () => { if (r.result) { r.result.read = true; s.put(r.result); } };
         });
       }
