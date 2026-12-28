@@ -1577,11 +1577,23 @@ body.who-asking .bottom-nav, body.who-asking .header { display:none; }
 .ffn-slot { flex:0 0 38px; font-family:'DM Mono',monospace; font-size:.6rem; color:var(--muted); letter-spacing:.5px; }
 .ffn-name { flex:1; min-width:0; }
 .ffn-list .ms-sec { margin-top:10px; }
+/* The alert log: unread entries bright with a gold dot, read ones quiet. */
+.ffn-unread-n { color:var(--accent); font-weight:600; }
+.ffn-alert { display:flex; gap:10px; padding:9px 0; border-bottom:1px solid rgba(30,39,64,.55); cursor:pointer; }
+.ffn-alert:last-child { border-bottom:none; }
+.ffn-dot { flex:none; width:8px; height:8px; border-radius:50%; margin-top:6px; background:transparent; border:1px solid var(--border); }
+.ffn-alert.unread .ffn-dot { background:var(--accent); border-color:var(--accent); }
+.ffn-alert-main { min-width:0; flex:1; }
+.ffn-alert-t { font-size:.9rem; font-weight:600; }
+.ffn-alert.read .ffn-alert-t { font-weight:400; color:#aab3c6; }
+.ffn-alert-b { font-size:.8rem; color:var(--muted); margin:2px 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ffn-alert.read .ffn-alert-b { opacity:.75; }
+.ffn-mark { background:none; border:none; padding:0; color:var(--accent2); font:inherit; cursor:pointer; }
 .ffn-sec { display:flex; align-items:center; gap:8px; }
 .ffn-allrow { margin:0 0 4px; }
 .ffn-quick { margin-left:auto; display:inline-flex; gap:4px; }
 .ffn-quick button { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:999px; color:var(--muted);
-  font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.4px; text-transform:uppercase; padding:3px 8px; cursor:pointer; }
+  font-family:'DM Mono',monospace; font-size:.56rem; letter-spacing:.4px; text-transform:uppercase; padding:3px 8px; cursor:pointer; white-space:nowrap; }
 .ffn-quick button:active { background:rgba(232,200,74,.15); color:var(--accent); }
 .ffn-off { opacity:.45; }
 body.no-admin #settingsBtn, body.no-admin .subnav-gear:not(.subnav-ball) { display:none; }
@@ -2831,10 +2843,10 @@ async function ffnMuteMany(list, muted) {
   loc.muted = loc.muted || {};
   pids.forEach(pid => { if (muted) loc.muted[pid] = true; else delete loc.muted[pid]; });
   ffnSave(loc);
-  const panel = document.querySelector('.ffn-panel');
+  const panel = document.querySelector('.ffn-panel:not(.ffn-log)');
   const wasOpen = panel && panel.open;
   paintMyTeamNews();
-  const again = document.querySelector('.ffn-panel');
+  const again = document.querySelector('.ffn-panel:not(.ffn-log)');
   if (again && wasOpen) again.open = true;
   if (!loc.on || !loc.endpoint) return;
   const change = {};
@@ -2922,17 +2934,116 @@ function ffnHandleLink() {
   }
 }
 
-// Opening the app counts as having seen the news: the icon's badge clears.
-function ffnClearBadge() {
-  try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {}
-  if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistration) {
-    navigator.serviceWorker.getRegistration().then(reg => {
-      if (!reg || !reg.getNotifications) return;
-      reg.getNotifications().then(list => list.forEach(n => n.close())).catch(() => {});
-    }).catch(() => {});
+/* ---------- the alert log ----------
+   Every alert this phone has received, newest first, kept by the service worker in the
+   phone's own storage (IndexedDB 'ff-alerts' — nothing leaves the device, nothing touches
+   Firebase). An alert is unread until it's tapped, here or as a notification, and the
+   home-screen badge is the number still unread. */
+function ffnLogDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('no storage')); return; }
+    const req = indexedDB.open('ff-alerts', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('log', { keyPath: 'id', autoIncrement: true });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function ffnLogTx(mode, fn) {
+  return ffnLogDb().then(db => new Promise((resolve, reject) => {
+    const t = db.transaction('log', mode);
+    const r = fn(t.objectStore('log'));
+    t.oncomplete = () => resolve(r && r.result !== undefined ? r.result : undefined);
+    t.onerror = () => reject(t.error);
+  }));
+}
+async function ffnLogAll() {
+  try { return ((await ffnLogTx('readonly', s => s.getAll())) || []).sort((a, b) => b.at - a.at); }
+  catch (e) { return []; }
+}
+async function ffnLogSet(ids, read) {
+  const want = new Set(ids.map(Number));
+  await ffnLogTx('readwrite', s => {
+    const r = s.getAll();
+    r.onsuccess = () => (r.result || []).forEach(a => { if (want.has(a.id) && a.read !== read) { a.read = read; s.put(a); } });
+  }).catch(() => {});
+}
+async function ffnLogClear() {
+  if (!(await appConfirm('Clear every alert from the log on this phone?', { title: 'Clear alert log', okText: 'Clear' }))) return;
+  await ffnLogTx('readwrite', s => s.clear()).catch(() => {});
+  ffnSyncBadge(); ffnPaintLog();
+}
+async function ffnLogMarkAll() {
+  const all = await ffnLogAll();
+  await ffnLogSet(all.filter(a => !a.read).map(a => a.id), true);
+  ffnSyncBadge(); ffnPaintLog();
+}
+// Tapping an entry marks it read and goes where its notification would have.
+async function ffnLogOpen(id) {
+  const all = await ffnLogAll();
+  const a = all.find(x => x.id === Number(id));
+  await ffnLogSet([id], true);
+  ffnSyncBadge(); ffnPaintLog();
+  if (!a) return;
+  let q;
+  try { q = new URL(a.url, location.href).searchParams; } catch (e) { return; }
+  const pid = q.get('player');
+  if (pid && state.players[pid]) {
+    state.pcNews = true;
+    openPlayerCard(pid);
+    loadPlayerNews(pid).then(() => { if (String(state.playerCardPid) === String(pid)) pcPaintNews(pid); });
   }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ffnClearBadge(); });
+async function ffnLogToggle(id, read) {
+  await ffnLogSet([id], read);
+  ffnSyncBadge(); ffnPaintLog();
+}
+
+function ffnAgo(ms) {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return 'now';
+  if (m < 60) return m + 'm ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + 'h ago';
+  const d = Math.round(h / 24);
+  return d < 7 ? d + 'd ago' : new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+async function ffnPaintLog() {
+  const el = document.getElementById('ffnLog');
+  if (!el) return;
+  const all = await ffnLogAll();
+  const unread = all.filter(a => !a.read).length;
+  // Open while there's something unread, until you close it; then it stays as you left it.
+  const wasOpen = state.ffnLogOpen != null ? state.ffnLogOpen : unread > 0;
+  el.innerHTML = `<details class="ffn-panel ffn-log" ${wasOpen ? 'open' : ''} ontoggle="state.ffnLogOpen=this.open">
+    <summary><span class="ffn-title">Alert log</span>
+      <span class="tb-meta">${unread ? `<b class="ffn-unread-n">${unread} unread</b> · ` : ''}${all.length} alert${all.length === 1 ? '' : 's'}</span></summary>
+    <div class="ffn-body">
+      ${all.length ? `<div class="ffn-sec ffn-allrow"><span class="tb-meta">Newest first · tap to open</span><span class="ffn-quick">
+          ${unread ? '<button onclick="ffnLogMarkAll()">Mark all read</button>' : ''}<button onclick="ffnLogClear()">Clear log</button></span></div>` : ''}
+      ${all.length ? all.map(a => `<div class="ffn-alert ${a.read ? 'read' : 'unread'}" onclick="ffnLogOpen(${a.id})">
+          <span class="ffn-dot" title="${a.read ? 'Read' : 'Unread'}"></span>
+          <div class="ffn-alert-main"><div class="ffn-alert-t">${escHtml(a.title || 'League news')}</div>
+            ${a.body ? `<div class="ffn-alert-b">${escHtml(a.body)}</div>` : ''}
+            <div class="tb-meta">${escHtml(ffnAgo(a.at))} · <button class="ffn-mark" onclick="event.stopPropagation();ffnLogToggle(${a.id}, ${a.read ? 'false' : 'true'})">mark ${a.read ? 'unread' : 'read'}</button></div></div>
+        </div>`).join('') : '<div class="empty" style="padding:10px 0">No alerts yet. News on your players will show up here as it arrives.</div>'}
+    </div></details>`;
+}
+
+// The home-screen badge: how many alerts are still unread.
+async function ffnSyncBadge() {
+  if (!navigator.setAppBadge) return;
+  try {
+    const unread = (await ffnLogAll()).filter(a => !a.read).length;
+    if (unread) await navigator.setAppBadge(unread); else await navigator.clearAppBadge();
+  } catch (e) {}
+}
+function ffnClearBadge() { ffnSyncBadge(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ffnSyncBadge(); ffnPaintLog(); } });
+if ('serviceWorker' in navigator && navigator.serviceWorker.addEventListener) {
+  navigator.serviceWorker.addEventListener('message', ev => {
+    if (ev.data && ev.data.type === 'ff-alerts-changed') { ffnPaintLog(); ffnSyncBadge(); }
+  });
+}
 
 function avatarHtml(rosterId, size) {
   size = size || 22;
@@ -11188,7 +11299,8 @@ function paintMyTeamNews() {
 
   const entry = pid => newsRowHtml(pid, (data.byPid || {})[pid], M, LU);
 
-  let html = ffnPanelHtml(rid);
+  // Your own team: the alert log, then the alert settings.
+  let html = String(rid) === String(myRosterId()) ? '<div id="ffnLog"></div>' + ffnPanelHtml(rid) : '';
   if (data.error) html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
 
   const ordered = data.ordered || [];
@@ -11218,6 +11330,7 @@ function paintMyTeamNews() {
   html += picksSectionHtml(rid);
 
   target.innerHTML = html;
+  ffnPaintLog();
 }
 
 /* A roster's draft picks, drawn as the cards the trade builder uses — same badge, same

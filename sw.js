@@ -1,23 +1,54 @@
-/* The league site's service worker. It does three things and nothing else — no caching,
+/* The league site's service worker. It does four things and nothing else — no caching,
    so the site always loads fresh from GitHub Pages:
 
    1. Shows a player-news notification when one arrives. They're sent once an hour at
       most by the shared notification worker (see the FantasyContests repo, worker/src/ff).
-   2. Keeps the badge on the home-screen icon equal to the number of unread news
-      notifications still sitting in Notification Center.
-   3. Opens the right place when a notification is tapped: that player's news, or your
+   2. Keeps a log of every alert on this phone (IndexedDB, nothing leaves the device),
+      each one unread until it's tapped — from the notification or from the log in
+      Teams › My Team › News.
+   3. Keeps the badge on the home-screen icon equal to the number of unread alerts.
+   4. Opens the right place when a notification is tapped: that player's news, or your
       team's news for a "more news" note. */
+
+const DB_NAME = 'ff-alerts';
+const STORE = 'log';
+const KEEP = 100;   // the newest hundred alerts are kept
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
-async function syncBadge() {
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function tx(db, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(STORE, mode);
+    const out = fn(t.objectStore(STORE));
+    t.oncomplete = () => resolve(out && out.result !== undefined ? out.result : out);
+    t.onerror = () => reject(t.error);
+  });
+}
+async function allAlerts(db) {
+  return tx(db, 'readonly', s => s.getAll());
+}
+
+async function syncBadge(db) {
   if (!self.navigator || !self.navigator.setAppBadge) return;
   try {
-    const shown = await self.registration.getNotifications();
-    if (shown.length) await self.navigator.setAppBadge(shown.length);
+    const unread = (await allAlerts(db)).filter(a => !a.read).length;
+    if (unread) await self.navigator.setAppBadge(unread);
     else await self.navigator.clearAppBadge();
   } catch (e) {}
+}
+// Let an open copy of the app redraw its log.
+async function tellPages() {
+  const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  wins.forEach(w => w.postMessage({ type: 'ff-alerts-changed' }));
 }
 
 self.addEventListener('push', event => {
@@ -25,22 +56,49 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = { title: 'League news', body: event.data && event.data.text() }; }
   const title = data.title || 'League news';
   event.waitUntil((async () => {
-    await self.registration.showNotification(title, {
-      body: data.body || '',
-      icon: data.icon || 'icon-192.png',
-      badge: 'icon-192.png',
-      tag: data.tag || 'ffnews',
-      data: { url: data.url || './' }
-    });
-    await syncBadge();
+    let id = null;
+    let db = null;
+    try {
+      db = await openDb();
+      id = await tx(db, 'readwrite', s => s.add({
+        at: Date.now(), title: title, body: data.body || '', url: data.url || './', tag: data.tag || '', read: false
+      }));
+      // Keep only the newest KEEP.
+      const all = (await allAlerts(db)).sort((a, b) => b.at - a.at);
+      const old = all.slice(KEEP);
+      if (old.length) await tx(db, 'readwrite', s => old.forEach(a => s.delete(a.id)));
+    } catch (e) {}
+    // The log and the badge don't depend on the notification being shown.
+    try {
+      await self.registration.showNotification(title, {
+        body: data.body || '',
+        icon: data.icon || 'icon-192.png',
+        badge: 'icon-192.png',
+        tag: data.tag || 'ffnews',
+        data: { url: data.url || './', logId: id }
+      });
+    } catch (e) {}
+    if (db) await syncBadge(db);
+    await tellPages();
   })());
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || './';
+  const d = event.notification.data || {};
+  const url = d.url || './';
   event.waitUntil((async () => {
-    await syncBadge();
+    try {
+      const db = await openDb();
+      if (d.logId != null) {
+        await tx(db, 'readwrite', s => {
+          const r = s.get(d.logId);
+          r.onsuccess = () => { if (r.result) { r.result.read = true; s.put(r.result); } };
+        });
+      }
+      await syncBadge(db);
+      await tellPages();
+    } catch (e) {}
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // Reuse an open copy of the site if there is one, so the app doesn't stack windows.
     for (const w of wins) {
@@ -51,5 +109,3 @@ self.addEventListener('notificationclick', event => {
     return self.clients.openWindow(url);
   })());
 });
-
-self.addEventListener('notificationclose', event => event.waitUntil(syncBadge()));
