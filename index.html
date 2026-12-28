@@ -1148,6 +1148,7 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
   align-items:baseline; padding:4px 9px; cursor:pointer; border-top:1px solid var(--border); }
 .lv-g:first-child { border-top:0; }
 .lv-g.on { background:rgba(232,74,106,.07); }
+.lv-x { display:block; font-size:.6rem; color:var(--muted); letter-spacing:0; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .lv-g.sel { background:rgba(232,200,74,.12); box-shadow:inset 3px 0 0 var(--accent); }
 .lv-g:active { background:rgba(255,255,255,.06); }
 .lv-tm { font-family:'DM Mono',monospace; font-size:.68rem; color:var(--muted); }
@@ -1541,6 +1542,20 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
   color:var(--text); font-family:'DM Sans',sans-serif; font-size:.95rem; padding:9px 12px; text-align:left; }
 .who-row:active { background:rgba(255,255,255,.09); }
 body.who-asking .bottom-nav, body.who-asking .header { display:none; }
+/* The two required steps (saved as an app, notifications allowed) and the alerts panel. */
+.gate-card h2 { color:var(--accent); }
+.gate-steps { margin:10px 0 4px 20px; line-height:1.6; font-size:.92rem; }
+.gate-steps li { margin-bottom:4px; }
+.gate-btn { width:100%; margin-top:8px; padding:12px; font-size:.95rem; }
+.ffn-panel { background:var(--card); border:1px solid var(--border); border-radius:10px; margin:0 0 12px; }
+.ffn-panel > summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; cursor:pointer; }
+.ffn-panel > summary::-webkit-details-marker { display:none; }
+.ffn-title { font-weight:600; }
+.ffn-body { padding:0 12px 10px; }
+.ffn-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:7px 0; border-bottom:1px solid rgba(30,39,64,.55); font-size:.88rem; }
+.ffn-row input { width:20px; height:20px; accent-color:var(--accent); flex:none; }
+.ffn-main { font-weight:600; border-bottom:none; }
+.ffn-off { opacity:.45; }
 body.no-admin #settingsBtn, body.no-admin .subnav-gear { display:none; }
 /* FA year, tucked under the slot letters in a roster row. Commissioner-only. */
 .ms-fa { display:block; font-size:9px; line-height:1.1; margin-top:2px; font-weight:600; letter-spacing:.02em; }
@@ -2145,6 +2160,9 @@ async function init() {
   // we're fetching, `state` is replaced and this stale run must not touch it.
   const s = state;
 
+  // Saved to the home screen first: nothing loads in a plain browser tab.
+  if (!isInstalledApp()) { showGate(installGateHtml()); return; }
+
   showLoading();
   closeTeamCard();
 
@@ -2249,9 +2267,15 @@ async function init() {
     if (isAdmin()) { try { await loadContracts(); } catch (e) {} }
     if (s !== state) return;
 
+    // Notifications allowed second: asked once a device knows whose team it is.
+    if (!notificationsAllowed()) { showGate(notifyGateHtml()); return; }
+    ffnSync(false).catch(() => {});
+    ffnClearBadge();
+
     // Route through showTab so a stale/renamed tab saved by an older build is validated,
     // and the bottom bar + segmented control are painted before the view renders.
     showTab(state.activeTab);
+    ffnHandleLink();
 
   } catch(e) {
     if (s !== state) return;
@@ -2561,9 +2585,12 @@ async function claimIdentity(rid) {
   } catch (e) {}
   shareWhoWithBasketball();
   if (isAdmin()) { try { await loadContracts(); } catch (e) {} }
+  if (!notificationsAllowed()) { showGate(notifyGateHtml()); return; }
+  ffnSync(false).catch(() => {});
   document.body.classList.remove('who-asking');
   renderNav();
   showTab(state.activeTab);
+  ffnHandleLink();
 }
 
 /* The basketball page (basketball.html) is a different league with mostly the same people.
@@ -2584,6 +2611,263 @@ function askWho() {
   document.body.classList.add('who-asking');
   document.getElementById('mainContent').innerHTML = identityPickerHtml();
 }
+
+/* ---------- saved as an app, notifications, player-news alerts ----------
+   The site only runs saved to the home screen, with notifications allowed — that's how
+   the league's player-news alerts reach a phone, and how the icon gets its badge.
+
+   Sending costs this league nothing: the alerts ride on the FantasyContests notification
+   worker (FantasyContests repo, worker/src/ff/news.ts), which checks Sleeper once an hour
+   and touches Firebase only when there's news. The only data kept is one document in the
+   FantasyContests Firebase project, config/ff-news:
+     subs.{deviceId}   this phone: its push address, its team, the players it muted
+     enabled           false = the commissioner switched alerts off for everyone
+   This page writes to it only when something changes — turning alerts on or off on a
+   phone, muting a player, moving team — and never reads it. */
+const FFN_VAPID = 'BECeWIvWIQbyoo3WTaPFDrnHA1TnLc6wenFwiSdUNmbn5KvbLvMkTeLt0WuY6YGied1-zhvvrv35edrNgteIzY0';
+const FFN_DOC = 'config/ff-news';
+const FFN_FIREBASE = {
+  apiKey: 'AIzaSyBQzn4hcka-PM4Ns7OO22p7OgvQ4iQ4do8',
+  authDomain: 'stocks-b13c5.firebaseapp.com',
+  projectId: 'stocks-b13c5'
+};
+const FFN_KEY = 'ff.news';   // this phone's own copy: { on, endpoint, rid, muted:{pid:true}, league }
+
+function ffnLocal() {
+  try { return Object.assign({ on: true, muted: {} }, JSON.parse(localStorage.getItem(FFN_KEY) || '{}')); }
+  catch (e) { return { on: true, muted: {} }; }
+}
+function ffnSave(v) { try { localStorage.setItem(FFN_KEY, JSON.stringify(v)); } catch (e) {} }
+function ffnDeviceId() {
+  try {
+    let id = localStorage.getItem('ff.deviceId');
+    if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('ff.deviceId', id); }
+    return id;
+  } catch (e) { return 'd-anon'; }
+}
+let _ffnDb = null;
+function ffnDb() {
+  if (!_ffnDb) {
+    const app = (firebase.apps || []).find(a => a.name === 'ffnews') || firebase.initializeApp(FFN_FIREBASE, 'ffnews');
+    _ffnDb = app.firestore();
+  }
+  return _ffnDb.doc(FFN_DOC);
+}
+
+function isInstalledApp() {
+  try {
+    return window.navigator.standalone === true ||
+      ['standalone', 'fullscreen', 'minimal-ui'].some(m => window.matchMedia('(display-mode: ' + m + ')').matches);
+  } catch (e) { return false; }
+}
+function pushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+function notificationsAllowed() {
+  return pushSupported() && Notification.permission === 'granted';
+}
+// Both required steps done?
+function appGatesPassed() { return isInstalledApp() && notificationsAllowed(); }
+
+function ffnPlatform() {
+  const ua = navigator.userAgent || '';
+  if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+  if (/Android/.test(ua)) return 'android';
+  return 'desktop';
+}
+
+function installGateHtml() {
+  const p = ffnPlatform();
+  const steps = p === 'ios'
+    ? `<ol class="gate-steps"><li>Open this page in <b>Safari</b>.</li>
+        <li>Tap the <b>Share</b> button <span class="tb-meta">(the square with the arrow)</span>.</li>
+        <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>Open <b>Fantasy</b> from your home screen.</li></ol>`
+    : p === 'android'
+    ? `<ol class="gate-steps"><li>Open this page in <b>Chrome</b>.</li>
+        <li>Tap the <b>⋮</b> menu, then <b>Add to Home screen</b> (or <b>Install app</b>).</li>
+        <li>Open <b>Fantasy</b> from your home screen.</li></ol>`
+    : `<ol class="gate-steps"><li>In Chrome or Edge, click the <b>install</b> icon at the right end of the address bar
+          <span class="tb-meta">(or the ⋮ menu → Install)</span>. In Safari on a Mac: <b>File → Add to Dock</b>.</li>
+        <li>Open <b>Fantasy</b> from where it was installed.</li></ol>`;
+  return `<div class="who-wrap"><div class="who-card gate-card">
+    <h2>Save it as an app</h2>
+    <p class="tb-meta">The league site runs as an app on your home screen — that's how player-news alerts reach
+      your phone and how the icon shows a badge.</p>${steps}</div></div>`;
+}
+
+function notifyGateHtml() {
+  const supported = pushSupported();
+  const denied = supported && Notification.permission === 'denied';
+  const p = ffnPlatform();
+  let body;
+  if (!supported) {
+    body = `<p>This device can't receive web notifications.${p === 'ios' ? ' Update to iOS 16.4 or later, then open the app from your home screen again.' : ' Try Chrome, Edge or Safari.'}</p>`;
+  } else if (denied) {
+    body = `<p>Notifications are turned off for this app. Turn them on, then come back:</p>
+      <ol class="gate-steps">${p === 'ios'
+        ? '<li>Open the <b>Settings</b> app → <b>Notifications</b> → <b>Fantasy</b>.</li><li>Turn on <b>Allow Notifications</b> (and <b>Badges</b>).</li>'
+        : '<li>Open this app\'s <b>site settings</b> (the icon by the address, or Android Settings → Apps → Fantasy → Notifications).</li><li>Allow notifications.</li>'}
+        <li>Come back and tap <b>Check again</b>.</li></ol>
+      <button class="edit-btn" onclick="location.reload()">Check again</button>`;
+  } else {
+    body = `<p class="tb-meta">You'll get news about players on your team, at most once an hour. You can switch it off,
+      or mute single players, any time under Teams › My Team › News.</p>
+      <button class="save-btn gate-btn" onclick="ffnAllow(this)">Allow notifications</button>`;
+  }
+  return `<div class="who-wrap"><div class="who-card gate-card"><h2>Allow notifications</h2>${body}</div></div>`;
+}
+
+function showGate(html) {
+  document.body.classList.add('who-asking');
+  document.getElementById('mainContent').innerHTML = html;
+}
+
+// The tap on "Allow notifications" — the browser only asks when a person asks.
+async function ffnAllow(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Asking…'; }
+  let perm = 'default';
+  try { perm = await Notification.requestPermission(); } catch (e) {}
+  if (perm !== 'granted') { showGate(notifyGateHtml()); return; }
+  try { await ffnSync(true); } catch (e) {}
+  document.body.classList.remove('who-asking');
+  renderNav();
+  showTab(state.activeTab);
+  ffnHandleLink();
+}
+
+async function ffnRegistration() {
+  if (!('serviceWorker' in navigator)) return null;
+  const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
+  return navigator.serviceWorker.ready.then(() => reg);
+}
+
+/* Make sure the shared document matches this phone: subscribed with the right team when
+   alerts are on, absent when they're off. Writes only when something actually changed,
+   so an ordinary visit costs nothing. */
+async function ffnSync(force) {
+  if (!notificationsAllowed()) return;
+  const loc = ffnLocal();
+  const reg = await ffnRegistration();
+  if (!reg) return;
+  const id = ffnDeviceId();
+  const rid = String(myRosterId() || '');
+  if (!loc.on) {
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { try { await sub.unsubscribe(); } catch (e) {} }
+    if (loc.endpoint) {
+      await ffnDb().set({ subs: { [id]: firebase.firestore.FieldValue.delete() } }, { merge: true });
+      loc.endpoint = ''; ffnSave(loc);
+    }
+    return;
+  }
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const key = Uint8Array.from(atob(FFN_VAPID.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((FFN_VAPID.length + 3) % 4)), c => c.charCodeAt(0));
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  }
+  const j = sub.toJSON();
+  if (!force && loc.endpoint === j.endpoint && loc.rid === rid) return;
+  const muted = {};
+  Object.keys(loc.muted || {}).forEach(pid => { if (loc.muted[pid]) muted[pid] = true; });
+  await ffnDb().set({ subs: { [id]: {
+    endpoint: j.endpoint, keys: j.keys, deviceId: id, rid: rid, muted: muted, at: new Date().toISOString()
+  } } }, { merge: true });
+  loc.endpoint = j.endpoint; loc.rid = rid; ffnSave(loc);
+}
+
+async function ffnSetPhone(on) {
+  const loc = ffnLocal();
+  loc.on = !!on; ffnSave(loc);
+  try { await ffnSync(true); toast(on ? 'News alerts on for this phone.' : 'News alerts off for this phone.', 'ok'); }
+  catch (e) { toast('Could not update alerts: ' + (e.message || e), 'err'); }
+  paintMyTeamNews();
+}
+async function ffnMute(pid, muted) {
+  const loc = ffnLocal();
+  loc.muted = loc.muted || {};
+  if (muted) loc.muted[pid] = true; else delete loc.muted[pid];
+  ffnSave(loc);
+  if (!loc.on || !loc.endpoint) return;
+  const id = ffnDeviceId();
+  try {
+    await ffnDb().set({ subs: { [id]: { muted: { [pid]: muted ? true : firebase.firestore.FieldValue.delete() } } } }, { merge: true });
+  } catch (e) { toast('Could not save: ' + (e.message || e), 'err'); }
+}
+// Commissioner only: the switch for everyone.
+async function ffnSetLeague(on) {
+  try {
+    await ffnDb().set({ enabled: !!on }, { merge: true });
+    const loc = ffnLocal(); loc.league = !!on; ffnSave(loc);
+    toast(on ? 'News alerts on for the league.' : 'News alerts off for the whole league.', 'ok');
+  } catch (e) { toast('Could not update: ' + (e.message || e), 'err'); }
+  renderSettings();
+}
+
+// The panel at the top of your own team's News: on/off for this phone, and per-player mutes.
+function ffnPanelHtml(rid) {
+  if (String(rid) !== String(myRosterId())) return '';
+  const loc = ffnLocal();
+  const roster = state.rosters.find(r => String(r.roster_id) === String(rid));
+  const pids = ((roster && roster.players) || []).map(String)
+    .filter(pid => { const p = state.players[pid]; return p && ['QB','RB','WR','TE'].indexOf(p.position) !== -1; })
+    .sort((a, b) => playerDisplayName(a).localeCompare(playerDisplayName(b)));
+  const muted = Object.keys(loc.muted || {}).filter(p => loc.muted[p]).length;
+  return `<details class="ffn-panel">
+    <summary><span class="ffn-title">News alerts</span>
+      <span class="tb-meta">${loc.on ? 'On for this phone' + (muted ? ' · ' + muted + ' muted' : '') : 'Off for this phone'}</span></summary>
+    <div class="ffn-body">
+      <label class="ffn-row ffn-main"><span>Alerts on this phone</span>
+        <input type="checkbox" ${loc.on ? 'checked' : ''} onchange="ffnSetPhone(this.checked)"></label>
+      <div class="tb-meta" style="margin:2px 0 8px">News about your players, at most once an hour. Untick a player to stop hearing about him.</div>
+      <div class="ffn-list ${loc.on ? '' : 'ffn-off'}">${pids.map(pid => `<label class="ffn-row">
+        <span>${escHtml(playerDisplayName(pid))} <span class="tb-meta">${escHtml((state.players[pid] || {}).position || '')}</span></span>
+        <input type="checkbox" ${loc.muted && loc.muted[pid] ? '' : 'checked'} ${loc.on ? '' : 'disabled'}
+          onchange="ffnMute('${pid}', !this.checked)"></label>`).join('')}</div>
+    </div></details>`;
+}
+
+function ffnAdminHtml() {
+  if (!isAdmin()) return '';
+  const on = ffnLocal().league !== false;
+  return `<div class="detail-title">League news alerts</div>
+    <div class="hint">Player-news notifications for every phone in the league. Off stops all sending: the shared
+      notification worker then does nothing more than look for news once an hour.</div>
+    <label class="ffn-row ffn-main" style="max-width:420px"><span>Alerts for the league</span>
+      <input type="checkbox" ${on ? 'checked' : ''} onchange="ffnSetLeague(this.checked)"></label>`;
+}
+
+/* A notification opens the site at ?player=ID&news=1 (that player's news on his card) or
+   ?news=team (your team's news). Read once after the app is ready, then cleared so a
+   reload doesn't open it again. */
+function ffnHandleLink() {
+  let q;
+  try { q = new URLSearchParams(location.search); } catch (e) { return; }
+  const pid = q.get('player'), news = q.get('news');
+  if (!pid && !news) return;
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+  if (pid && state.players[pid]) {
+    state.pcNews = true;
+    openPlayerCard(pid);
+    loadPlayerNews(pid).then(() => { if (String(state.playerCardPid) === String(pid)) pcPaintNews(pid); });
+  } else if (news === 'team') {
+    state.newsRoster = '';
+    state.myTeamView = 'news';
+    showTab('teams', 'myteam');
+  }
+}
+
+// Opening the app counts as having seen the news: the icon's badge clears.
+function ffnClearBadge() {
+  try { if (navigator.clearAppBadge) navigator.clearAppBadge(); } catch (e) {}
+  if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistration) {
+    navigator.serviceWorker.getRegistration().then(reg => {
+      if (!reg || !reg.getNotifications) return;
+      reg.getNotifications().then(list => list.forEach(n => n.close())).catch(() => {});
+    }).catch(() => {});
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ffnClearBadge(); });
 
 function avatarHtml(rosterId, size) {
   size = size || 22;
@@ -8862,7 +9146,7 @@ async function liveTick() {
   try { await liveLoadSleeper(); L.slErr = null; }
   catch (e) { L.slErr = e.message || String(e); }
   try { const wk = currentNflWeek();
-        await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk)]);
+        await Promise.all([loadProjections(wk), loadScores(wk), loadWeekStats(wk), loadEspnLines()]);
         liveTrackDstBands(); } catch (e) {}
   L.lastAt = Date.now();
   L.loading = false;
@@ -9096,6 +9380,53 @@ function liveTopScorers(game, n) {
   Object.keys(state.live.today || {}).forEach(consider);
   out.sort((a, b) => b.pts - a.pts);
   return out.slice(0, n || 8);
+}
+
+/* ---------- ESPN game lines and win chances ----------
+   Free and public: ESPN's scoreboard needs no account and allows any site to read it, so
+   this costs nothing on any of the league's accounts. Fetched at most once a minute while
+   the Live tab is open. Before kickoff a game shows its line (the favourite and spread,
+   and the total); during it, the leader's chance to win as ESPN rates it. */
+const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
+const ESPN_TEAM_FIX = { WSH: 'WAS' };
+async function loadEspnLines() {
+  const E = state.espn || (state.espn = { at: 0, byGame: {} });
+  if (Date.now() - E.at < 60000) return E;
+  E.at = Date.now();
+  try {
+    const d = await fetchJSON(ESPN_SCOREBOARD);
+    const byGame = {};
+    ((d && d.events) || []).forEach(ev => {
+      const c = (ev.competitions || [])[0] || {};
+      const team = side => {
+        const t = (c.competitors || []).find(x => x.homeAway === side);
+        const a = t && t.team && t.team.abbreviation;
+        return a ? (ESPN_TEAM_FIX[a] || a) : '';
+      };
+      const home = team('home'), away = team('away');
+      if (!home || !away) return;
+      const odds = (c.odds || [])[0] || {};
+      const prob = ((c.situation || {}).lastPlay || {}).probability || {};
+      byGame[away + '@' + home] = {
+        line: odds.details || '',
+        total: odds.overUnder != null ? Number(odds.overUnder) : null,
+        homeWin: prob.homeWinPercentage != null ? Number(prob.homeWinPercentage) : null
+      };
+    });
+    E.byGame = byGame;
+  } catch (e) {}
+  return E;
+}
+// The one-line extra under a game's time: its line before kickoff, the win chance during it.
+function espnExtra(g) {
+  const x = state.espn && state.espn.byGame[(g.away || '') + '@' + (g.home || '')];
+  if (!x || g.status === 'complete') return '';
+  if (g.status === 'in_game') {
+    if (x.homeWin == null) return '';
+    const homeFav = x.homeWin >= 0.5;
+    return (homeFav ? g.home : g.away) + ' ' + Math.round((homeFav ? x.homeWin : 1 - x.homeWin) * 100) + '% to win';
+  }
+  return [x.line && x.line !== 'EVEN' ? x.line : (x.line ? 'Even' : ''), x.total != null ? 'O/U ' + x.total : ''].filter(Boolean).join(' · ');
 }
 
 function liveGameLabel(g) {
@@ -9420,7 +9751,8 @@ function liveNflBoardHtml() {
       ${side(g.away, aw, show && aw > hm, show)}
       <span class="lv-at">@</span>
       ${side(g.home, hm, show && hm > aw, show)}
-      <span class="lv-when ${g.status === 'in_game' ? 'on' : ''}">${escHtml(liveGameLabel(g))}</span>
+      <span class="lv-when ${g.status === 'in_game' ? 'on' : ''}">${escHtml(liveGameLabel(g))}${
+        espnExtra(g) ? `<small class="lv-x">${escHtml(espnExtra(g))}</small>` : ''}</span>
     </div>`;
   }).join('');
 
@@ -10789,7 +11121,7 @@ function paintMyTeamNews() {
 
   const entry = pid => newsRowHtml(pid, (data.byPid || {})[pid], M, LU);
 
-  let html = '';
+  let html = ffnPanelHtml(rid);
   if (data.error) html += `<div class="error-msg">Could not load news: ${escHtml(data.error)}</div>`;
 
   const ordered = data.ordered || [];
@@ -10929,7 +11261,7 @@ function adminPanelHtml() {
   return `<div class="detail-title">Teams &amp; devices</div>
     <div class="hint">Rename an owner, or release a team so whoever is using it has to say
       who they are again next time they open the site.</div>
-    <div class="adm-list">${rows}</div>`;
+    <div class="adm-list">${rows}</div>` + ffnAdminHtml();
 }
 
 async function adminRename(rid) {
