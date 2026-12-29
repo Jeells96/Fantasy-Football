@@ -359,6 +359,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   width:48px;
 }
 
+.pick-overall { display:block; font-family:'DM Mono', monospace; font-size:.56rem; color:var(--accent2); letter-spacing:0; margin-top:-2px; }
+@media (max-width:560px) {
+  .board-table th { padding:10px 8px; letter-spacing:1px; }
+  .board-table td { padding:9px 8px; }
+  .board-table .selection-cell { white-space:normal; }
+  .board-table .selection-pos { margin-left:4px; }
+}
 .overall-num {
   font-family:'DM Mono', monospace;
   font-size:.75rem;
@@ -379,6 +386,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
   margin-left:6px;
 }
 
+.injury-tag.soft { color:var(--accent) !important; border-color:rgba(232,200,74,.45) !important; }
 .injury-tag {
   font-family:'DM Mono', monospace;
   font-size:.62rem;
@@ -1061,6 +1069,7 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
 .tb-even-hint { margin-top:12px; padding:10px 12px; background:rgba(74,157,232,.1); border:1px solid rgba(74,157,232,.3); border-radius:8px; font-size:.85rem; color:var(--text); }
 .tb-adj-inline { color:var(--accent); font-family:'DM Mono',monospace; }
 .tb-adj-inline.neg { color:var(--danger); }
+.th-more { display:block; width:100%; margin:6px 0 14px; padding:11px; }
 .th-histhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:16px 0 10px; }
 .th-gear { background:transparent; border:1px solid var(--border); color:var(--muted); border-radius:8px; width:30px; height:30px; font-size:.9rem; cursor:pointer; flex:none; }
 .th-gear:hover { border-color:var(--accent); color:var(--accent); }
@@ -1113,6 +1122,20 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
    readable grid instead of drifting with the length of each team name. */
 .live-board { margin-bottom:7px; background:var(--card); border:1px solid var(--border);
   border-radius:11px; overflow:hidden; }
+.mu-round { font-family:'DM Mono',monospace; font-size:.55rem; letter-spacing:1.2px; text-transform:uppercase;
+  color:var(--muted); padding:6px 8px 0; }
+.mu-round.champ { color:var(--accent); }
+.mu-round.cons { color:#49506a; }
+.br-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+.br-m { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:7px 9px; min-width:0; }
+.br-h { font-family:'DM Mono',monospace; font-size:.52rem; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+.br-t { display:flex; align-items:center; gap:6px; font-size:.8rem; padding:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.br-t.w { color:var(--green); font-weight:600; }
+.br-t.l { color:var(--muted); }
+details.br-cons > summary { list-style:none; cursor:pointer; }
+details.br-cons > summary::-webkit-details-marker { display:none; }
+details.br-cons > summary::after { content:' ▸'; }
+details.br-cons[open] > summary::after { content:' ▾'; }
 .live-mu { display:grid; grid-template-columns:1fr auto auto 16px 1fr auto auto;
   align-items:baseline; gap:0 5px; padding:4px 9px; line-height:1.15; cursor:pointer;
   border-top:1px solid var(--border); }
@@ -1146,6 +1169,13 @@ details.tb-sw[open] > summary::after { content:' ▾'; }
   text-transform:uppercase; padding:3px 7px; cursor:pointer; white-space:nowrap; }
 .lv-full svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:2.2; }
 .lv-clear + .lv-full { margin-left:4px; }
+/* On a phone the tab strip is full, so the button is its icon alone. */
+@media (max-width:480px) { .lv-full-t { display:none; } .lv-full { padding:3px 6px; } }
+/* The filter chips scroll; the search button stays pinned at the end of the row. */
+.live-filters { overflow:hidden; }
+.live-filters .lf-scroll { display:flex; gap:2px; flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none; }
+.live-filters .lf-scroll::-webkit-scrollbar { display:none; }
+.live-filters .live-find { flex:none; }
 .live-board-focus { position:relative; }
 .lv-exit { position:absolute; right:4px; top:50%; transform:translateY(-50%); z-index:2; background:var(--card);
   border:1px solid var(--border); border-radius:999px; color:var(--text); font-family:'DM Mono',monospace; font-size:.6rem;
@@ -3431,10 +3461,12 @@ function realDraftBoardHtml(year, detail) {
   html += `<div class="section-label">${year} Draft — ${numRounds} Rounds</div>`;
   html += `<div class="draft-board"><table class="board-table">`;
 
-  let headers = `<th>Pick</th><th>Overall</th><th>Pick Goes To</th>`;
-  let colCount = 4;
+  /* Four columns, not five: the overall number rides under the pick, so the board fits a
+     phone without cutting off the player taken. */
+  let headers = `<th>Pick</th><th>Team</th>`;
+  let colCount = 3;
   if (showSelections) { headers += `<th>Selection</th>`; colCount += 1; }
-  headers += `<th>Original Slot</th>`;
+  headers += `<th>From</th>`;
   html += `<thead><tr>${headers}</tr></thead><tbody>`;
 
   for (let round = 1; round <= numRounds; round++) {
@@ -3449,7 +3481,7 @@ function realDraftBoardHtml(year, detail) {
       const overall = (round - 1) * roundOrder.length + idx + 1;
 
       html += '<tr>';
-      html += `<td class="pick-num">${round}.${String(idx + 1).padStart(2, '0')}</td><td class="overall-num">#${overall}</td>`;
+      html += `<td class="pick-num">${round}.${String(idx + 1).padStart(2, '0')}<span class="pick-overall">#${overall}</span></td>`;
       html += `<td class="team-cell">${teamLink(currentOwner)}</td>`;
 
       if (showSelections) {
@@ -3505,10 +3537,20 @@ function playerMeta(playerId) {
   return parts.join(' · ');
 }
 
-function playerInjuryTag(playerId) {
+/* Injury status as a tag. Lists use Sleeper's short codes (Q, D, OUT, IR…) so a long word
+   like QUESTIONABLE can't crowd the row; the full meaning is on hover/long-press, and the
+   player card's header spells it out. A game-time call (Q, D) is gold; out of action is red. */
+const INJ_SHORT = { Questionable:'Q', Doubtful:'D', Out:'OUT', IR:'IR', PUP:'PUP', Sus:'SUS', Suspended:'SUS', NA:'NA', COV:'COV', DNR:'DNR' };
+const INJ_LONG = { Q:'Questionable', D:'Doubtful', OUT:'Out', IR:'Injured reserve', PUP:'Physically unable to perform',
+  SUS:'Suspended', NA:'Not active', COV:'COVID-19 list', DNR:'Did not report' };
+function playerInjuryTag(playerId, full) {
   const p = state.players[String(playerId)];
   if (!p || !p.injury_status) return '';
-  return `<span class="injury-tag">${p.injury_status}</span>`;
+  const raw = String(p.injury_status);
+  const code = INJ_SHORT[raw] || raw.toUpperCase();
+  const long = INJ_LONG[code] || raw;
+  const soft = code === 'Q' || code === 'D';
+  return `<span class="injury-tag${soft ? ' soft' : ''}" title="${escHtml(long)}">${escHtml(full ? long : code)}</span>`;
 }
 
 function playerRow(pid) {
@@ -4069,7 +4111,11 @@ function ktcNameKey(name) {
 // each is mapped by rank onto FantasyCalc's value curve, then all present sources are
 // averaged. Any source that's unreachable/stale is simply dropped from the average.
 const FF_SUPA_URL = 'https://hkdfsupummsdqdjfezwh.supabase.co/rest/v1/calculated_rankings';
-const FF_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZGZzdXB1bW1zZHFkamZlendoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjAzOTg1MjAsImV4cCI6MjA3NTk3NDUyMH0.LASpdlCnftonrj4HBwr6eHkvLRGSbFT9iJ79_whAAXY';
+/* theffdynasty's public key. Supabase switched off its old-style keys on 2026-11-23, which
+   silently dropped this source from the value average; this is the publishable key their
+   own site now ships. If it ever stops working (a 401 here), take the new one from the
+   sb_publishable_… string in theffdynasty.com's main script. */
+const FF_ANON_KEY = 'sb_publishable_wK3KZVmQbqO1nS2anVfUiQ_xxlR7MIj';
 const DP_VALUES_URL = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files/values.csv';
 const DC_RANKINGS_URL = 'https://www.dynastycalc.com/rankings';
 
@@ -6567,11 +6613,21 @@ function rerenderTradeHistory() {
 }
 function tradeHistFilterSet(name) {          // from the <select>: '' (all) or a team name
   state.tradeHistFilter = name || '';
+  state.tradeHistShow = 0;
   rerenderTradeHistory();
 }
 function tradeHistFilterClick(name) {        // from a leaderboard row: toggle on/off
   state.tradeHistFilter = (state.tradeHistFilter === name) ? '' : name;
+  state.tradeHistShow = 0;
   rerenderTradeHistory();
+}
+// The history opens on its most recent trades; older ones come a page at a time.
+const TRADE_HIST_PAGE = 15;
+function tradeHistMore() {
+  const y = window.scrollY;
+  state.tradeHistShow = (state.tradeHistShow || TRADE_HIST_PAGE) + 25;
+  rerenderTradeHistory();
+  window.scrollTo(0, y);
 }
 
 // Pin-protected: recompute and overwrite every saved frozen grade with current values
@@ -6634,14 +6690,21 @@ function tradeHistoryHtml() {
     return html;
   }
 
+  /* Every trade the league has ever made, drawn at once, ran to some fifty screens and
+     slowed the tab; the most recent come first and the rest a page at a time. */
+  const limit = state.tradeHistShow || TRADE_HIST_PAGE;
   let lastSeason = null;
-  shown.forEach(tr => {
+  shown.slice(0, limit).forEach(tr => {
     if (tr.season !== lastSeason) {
       html += `<div class="detail-title">${tr.season} Season</div>`;
       lastSeason = tr.season;
     }
     html += tradeCardHtml(tr, { M: M });
   });
+  if (shown.length > limit) {
+    const left = shown.length - limit;
+    html += `<button class="cancel-btn th-more" onclick="tradeHistMore()">Show ${Math.min(25, left)} older trade${Math.min(25, left) === 1 ? '' : 's'} <span class="tb-meta">· ${left} left</span></button>`;
+  }
 
   return html;
 }
@@ -7517,7 +7580,7 @@ function playerCardHtml(pid) {
     <div class="pc-head">
       <img class="pc-photo" src="https://sleepercdn.com/content/nfl/players/${pid}.jpg" alt="" onerror="this.style.display='none'">
       <div>
-        <h2>${playerDisplayName(pid)}${playerInjuryTag(pid)}</h2>
+        <h2>${playerDisplayName(pid)}${playerInjuryTag(pid, true)}</h2>
         <div class="record-line">${escHtml(meta)}</div>
         <div class="pc-head-btns">
           ${holder
@@ -7955,6 +8018,57 @@ function bracketTeamLabel(match, side) {
   return `<span class="player-pos">TBD</span>`;
 }
 
+/* Which playoff game a pairing is, from Sleeper's brackets: the round is the week's place
+   in the playoffs, and the bracket match holding both teams names it. Matchups outside
+   both brackets (none, in an eight-team league with consolation) get no label. */
+function playoffGameFor(week, rids) {
+  const B = state.brackets;
+  if (!B) return null;
+  const ps = Number(((state.league && state.league.settings) || {}).playoff_week_start) || 15;
+  const round = Number(week) - ps + 1;
+  const ids = rids.map(String);
+  const hit = (list) => (list || []).find(m => (m.r || 1) === round &&
+    ids.every(id => String(m.t1) === id || String(m.t2) === id));
+  let m = hit(B.winners);
+  if (m) {
+    if (m.p === 1) return { name: 'Championship', cls: 'champ', order: 0 };
+    if (m.p === 3) return { name: '3rd place game', cls: 'third', order: 1 };
+    if (m.p) return { name: dvpOrdinal(m.p) + ' place game', cls: 'place', order: 2 };
+    return { name: 'Semifinal', cls: 'semi', order: 0 };
+  }
+  m = hit(B.losers);
+  if (m) return { name: m.p === 1 ? 'Consolation final' : 'Consolation', cls: 'cons', order: 5 };
+  return null;
+}
+
+// The playoff bracket, compact: one card per game, rounds side by side, winners bold.
+function playoffBracketHtml() {
+  const B = state.brackets;
+  if (!B || !(B.winners || []).length) return '';
+  const name = (m, side) => {
+    const t = m[side];
+    if (t) return escHtml(teamName(t));
+    const from = m[side + '_from'];
+    return from ? (from.w ? 'Winner of game ' + from.w : 'Loser of game ' + from.l) : 'TBD';
+  };
+  const game = (m, winners) => {
+    const label = m.p === 1 ? (winners ? 'Championship' : 'Consolation final')
+      : m.p === 3 ? '3rd place' : m.p ? dvpOrdinal(m.p) + ' place' : (winners ? 'Semifinal' : 'Consolation round');
+    const row = side => {
+      const t = m[side];
+      const cls = m.w && t && String(m.w) === String(t) ? 'w' : (m.l && t && String(m.l) === String(t) ? 'l' : '');
+      return `<div class="br-t ${cls}">${t ? avatarHtml(t, 16) : ''}<span>${name(m, side)}</span></div>`;
+    };
+    return `<div class="br-m"><div class="br-h">${label}</div>${row('t1')}${row('t2')}</div>`;
+  };
+  const grid = (list, winners) => {
+    const sorted = list.slice().sort((a, b) => (a.r || 1) - (b.r || 1) || (a.p || 9) - (b.p || 9) || a.m - b.m);
+    return `<div class="br-grid">${sorted.map(m => game(m, winners)).join('')}</div>`;
+  };
+  return `<div class="ms-sec">Playoff bracket</div>${grid(B.winners, true)}` +
+    ((B.losers || []).length ? `<details class="br-cons"><summary class="ms-sec">Consolation bracket</summary>${grid(B.losers, false)}</details>` : '');
+}
+
 function bracketHtml(title, matches, isWinners) {
   if (!matches || !matches.length) return '';
 
@@ -8237,6 +8351,13 @@ async function loadMatchups(week) {
     return;
   }
 
+  // Playoff weeks: say which game each pairing is, and show the bracket underneath.
+  const playoffs = isPlayoffWeek(week);
+  if (playoffs && !state.brackets) {
+    try { await loadBrackets(); } catch (e) {}
+    if (s !== state || !viewActive('league', 'matchups') || state.selectedWeek !== week) return;
+  }
+
   const byMatchup = {};
   const byes = [];
 
@@ -8266,11 +8387,16 @@ async function loadMatchups(week) {
   md && md.above.forEach(id => overMedianLookup[id] = 1);
   let html = `<div class="live-board mu-board">`;
 
-  Object.keys(byMatchup).map(Number).sort((a,b) => a - b).forEach(mid => {
+  const label = mid => playoffs ? playoffGameFor(week, byMatchup[mid].map(m => m.roster_id)) : null;
+  Object.keys(byMatchup).map(Number)
+    .sort((a,b) => playoffs ? ((label(a) || { order: 99 }).order - (label(b) || { order: 99 }).order || a - b) : a - b)
+    .forEach(mid => {
     const pair = byMatchup[mid];
     const [x, y] = pair;
     const lead = (x.points || 0) - ((y && y.points) || 0);
     const isMine = mine && pair.some(m => String(m.roster_id) === mine);
+    const g = label(mid);
+    if (g) html += `<div class="mu-round ${g.cls}">${escHtml(g.name)}</div>`;
     html += `<div class="live-mu ${isMine ? 'mine' : ''}" onclick="openMatchup('${x.roster_id}')">
       ${side(x, lead >= 0)}
       <span class="lm-vs">vs</span>
@@ -8286,6 +8412,7 @@ async function loadMatchups(week) {
   });
 
   html += `</div>` + medianBarHtml(week);
+  if (playoffs) html += playoffBracketHtml();
   target.innerHTML = html;
 
   if (weekIsLive(week)) {
@@ -10137,7 +10264,7 @@ function livePaint() {
         <button class="lv-tab ${L.pane === 'nfl' ? 'on' : ''}" onclick="liveSetPane('nfl')">NFL scores</button>
         <button class="lv-tab ${L.pane === 'leaders' ? 'on' : ''}" onclick="liveSetPane('leaders')">Leaders</button>
         ${L.game ? `<button class="lv-clear" onclick="liveSetGame('${L.game}')">clear ${escHtml(sel.away || '')}–${escHtml(sel.home || '')}</button>` : ''}
-        <button class="lv-full" onclick="liveToggleFocus()" title="Nothing but the play feed, with a one-line ticker" aria-label="Full screen feed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
+        <button class="lv-full" onclick="liveToggleFocus()" title="Nothing but the play feed, with a one-line ticker" aria-label="Full screen feed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="lv-full-t">Full screen</span></button>
       </div>
       <div class="lv-slide">${onLeaders ? liveLeadersHtml() : (onNfl ? liveNflBoardHtml() : page1)}</div>
       <div class="live-cap">
@@ -10223,10 +10350,10 @@ function livePaint() {
   // Focus mode drops them altogether: the filter you had still applies, there is just
   // nothing on screen but the feed.
   const html = scoreLine +
-    (L.focus ? '' : `<div class="subnav live-filters">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
+    (L.focus ? '' : `<div class="subnav live-filters"><div class="lf-scroll">${tab('all','All')}${tab('rostered','Rostered')}${tab('mine','Mine')}${tab('matchup','Matchup')}<button
        class="seg-btn live-starters ${L.startersOnly ? 'active' : ''}" onclick="liveToggleStarters()"
        title="${L.startersOnly ? 'Showing starters only' : 'Show starters only'}">${L.startersOnly ? '✓ ' : ''}Starters${
-       benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button><button
+       benchHidden ? ` <span class="tb-meta">${benchHidden} hidden</span>` : ''}</button></div><button
        class="seg-btn live-find ${L.searchOn ? 'active' : ''}" aria-label="Search for a player"
        title="Show only one player's plays" onclick="liveSearchOpen(${L.searchOn ? 'false' : 'true'})"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button></div>`) +
     (L.focus ? '' : L.searchOn ? `<div class="live-search">
