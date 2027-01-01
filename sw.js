@@ -99,7 +99,8 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const d = event.notification.data || {};
-  const url = d.url || './';
+  // Every notification opens the alert log, where each story links to its player.
+  const url = new URL('./?alerts=1', self.registration.scope).href;
   event.waitUntil((async () => {
     try {
       const db = await openDb();

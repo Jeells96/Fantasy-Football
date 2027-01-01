@@ -2196,13 +2196,17 @@ async function resolveLeagueId() {
     if (user && user.user_id) {
       state.myUserId = String(user.user_id);
       const yr = Number(currentSeasonYear());
-      let leagues = [];
-      for (const season of [yr, yr - 1]) {   // current season, then last (offseason rollover)
-        leagues = await fetchJSON(API + '/user/' + user.user_id + '/leagues/nfl/' + season).catch(() => []);
-        if (leagues && leagues.length) break;
-      }
       const want = LEAGUE_NAME_MATCH.toLowerCase();
-      const match = (leagues || []).find(l => String(l.name || '').toLowerCase().includes(want)) || (leagues || [])[0];
+      /* Newest season first. Once the championship is played the commissioner renews the
+         league, and Sleeper files the renewal under NEXT season while its NFL calendar still
+         says this one — so looking only at this season kept the app on a finished league. */
+      let match = null;
+      for (const season of [yr + 1, yr, yr - 1]) {
+        const leagues = await fetchJSON(API + '/user/' + user.user_id + '/leagues/nfl/' + season).catch(() => []);
+        const hit = (leagues || []).find(l => String(l.name || '').toLowerCase().includes(want));
+        if (hit) { match = hit; break; }
+        if (!match && season !== yr + 1 && leagues && leagues.length) match = leagues[0];
+      }
       if (match && match.league_id) {
         try { localStorage.setItem(LEAGUE_ID_STORAGE_KEY, match.league_id); } catch (e) {}
         return match.league_id;
@@ -2312,7 +2316,8 @@ async function init() {
 
     s.availableYears = Array.from(yearSet).sort((a,b) => Number(b) - Number(a));
 
-    const thisYear = currentSeasonYear();
+    // The league's own season is its draft year (a renewed league drafts before it plays).
+    const thisYear = String((s.league && s.league.season) || currentSeasonYear());
 
     s.selectedDraftYear = s.availableYears.includes(thisYear)
       ? thisYear
@@ -2953,6 +2958,16 @@ function ffnHandleLink() {
   let q;
   try { q = new URLSearchParams(location.search); } catch (e) { return; }
   const pid = q.get('player'), news = q.get('news');
+  if (q.get('alerts')) {
+    // A tapped notification: straight to the alert log, opened, which marks it all read.
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+    state.newsRoster = '';
+    state.myTeamView = 'news';
+    state.ffnLogOpen = true;
+    showTab('teams', 'myteam');
+    setTimeout(() => { const el = document.getElementById('ffnLog'); if (el) el.scrollIntoView({ block: 'start' }); }, 400);
+    return;
+  }
   if (!pid && !news) return;
   try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
   if (pid && state.players[pid]) {
@@ -3046,12 +3061,12 @@ async function ffnPaintLog() {
   const unread = all.filter(a => !a.read).length;
   // Open while there's something unread, until you close it; then it stays as you left it.
   const wasOpen = state.ffnLogOpen != null ? state.ffnLogOpen : unread > 0;
-  el.innerHTML = `<details class="ffn-panel ffn-log" ${wasOpen ? 'open' : ''} ontoggle="state.ffnLogOpen=this.open">
+  el.innerHTML = `<details class="ffn-panel ffn-log" ${wasOpen ? 'open' : ''} ontoggle="const was=state.ffnLogOpen;state.ffnLogOpen=this.open;if(this.open&&!was)ffnPaintLog()">
     <summary><span class="ffn-title">Alert log</span>
       <span class="tb-meta">${unread ? `<b class="ffn-unread-n">${unread} unread</b> · ` : ''}${all.length} alert${all.length === 1 ? '' : 's'}</span></summary>
     <div class="ffn-body">
       ${all.length ? `<div class="ffn-sec ffn-allrow"><span class="tb-meta">Newest first · tap to open</span><span class="ffn-quick">
-          ${unread ? '<button onclick="ffnLogMarkAll()">Mark all read</button>' : ''}<button onclick="ffnLogClear()">Clear log</button></span></div>` : ''}
+          <button onclick="ffnLogClear()">Clear log</button></span></div>` : ''}
       ${all.length ? all.map(a => `<div class="ffn-alert ${a.read ? 'read' : 'unread'}" onclick="ffnLogOpen(${a.id})">
           <span class="ffn-dot" title="${a.read ? 'Read' : 'Unread'}"></span>
           <div class="ffn-alert-main"><div class="ffn-alert-t">${escHtml(a.title || 'League news')}</div>
@@ -3059,6 +3074,12 @@ async function ffnPaintLog() {
             <div class="tb-meta">${escHtml(ffnAgo(a.at))} · <button class="ffn-mark" onclick="event.stopPropagation();ffnLogToggle(${a.id}, ${a.read ? 'false' : 'true'})">mark ${a.read ? 'unread' : 'read'}</button></div></div>
         </div>`).join('') : '<div class="empty" style="padding:10px 0">No alerts yet. News on your players will show up here as it arrives.</div>'}
     </div></details>`;
+  // Looking at the log counts as reading it: mark everything read and clear the badge.
+  // What was new keeps its highlight until the log is next drawn.
+  if (wasOpen && unread && document.visibilityState === 'visible') {
+    await ffnLogSet(all.filter(a => !a.read).map(a => a.id), true);
+    ffnSyncBadge();
+  }
 }
 
 // The home-screen badge: how many alerts are still unread.
@@ -3145,7 +3166,7 @@ function isRoundReversed(round, detail) {
 
 function getPickPosition(year, originalRosterId, round) {
   const detail = state.draftDetails[String(year)];
-  if (!detail || !detail.slot_to_roster_id) return null;
+  if (!draftSlotsSet(detail)) return null;
 
   const slotMap = detail.slot_to_roster_id;
   const slots = Object.keys(slotMap).map(Number).sort((a,b) => a - b);
@@ -3213,7 +3234,7 @@ function getAllOwnedPicks(rosterId) {
     let originalRosterIds = Object.keys(state.ownerMap).sort((a,b) => Number(a) - Number(b));
     let numRounds = leagueDraftRounds();
 
-    if (detail && detail.slot_to_roster_id) {
+    if (draftSlotsSet(detail)) {
       originalRosterIds = Object.values(detail.slot_to_roster_id).map(String);
 
       if (detail.settings && detail.settings.rounds) {
@@ -3257,9 +3278,16 @@ function draftBody() {
 
 // Every year the board can show, newest first: years Sleeper knows about plus the upcoming
 // rookie drafts, so the board and the old "draft order" screen share one year picker.
+/* Sleeper fills slot_to_roster_id with a 1..N placeholder the moment a draft is created;
+   it's only the real order once the commissioner sets it (draft_order) or the draft runs. */
+function draftSlotsSet(detail) {
+  if (!detail || !detail.slot_to_roster_id) return false;
+  return detail.status !== 'pre_draft' || !!(detail.draft_order && Object.keys(detail.draft_order).length);
+}
+
 function boardYears() {
   const set = new Set((state.availableYears || []).map(Number).filter(Number.isFinite));
-  const first = Number(state.league && state.league.season) + 1;
+  const first = upcomingDraftYear();
   if (Number.isFinite(first)) for (let y = first; y <= first + 2; y++) set.add(y);
   return Array.from(set).sort((a, b) => b - a);
 }
@@ -3381,7 +3409,7 @@ function renderDraftBoard() {
     state.selectedDraftYear = year;
   }
 
-  const nextYear = Number(state.league && state.league.season) + 1;
+  const nextYear = upcomingDraftYear();
   /* The board opens on this season's draft until next year's order is fully set by the
      bracket; from then on it opens on next year's, where the action now is. A year you
      pick yourself always wins. The order needs points possible, so it's fetched first. */
@@ -3396,7 +3424,7 @@ function renderDraftBoard() {
     }
   }
   const detail = state.draftDetails[String(year)];
-  const hasExactDraftOrder = !!(detail && detail.slot_to_roster_id);
+  const hasExactDraftOrder = draftSlotsSet(detail);
 
   const selector = `
     <div class="year-selector">
@@ -4578,7 +4606,7 @@ function historicalValueAdjustment(receivedValues,piecesGiven) {
 // Projected slot (1..N) per team for the upcoming rookie draft, straight from the league's
 // one draft-order rule, so pick values always match the Draft tab's published order.
 function estimatedPickSlots(year) {
-  const nextSeason = Number(state.league && state.league.season) + 1;
+  const nextSeason = upcomingDraftYear();
   if (Number(year) !== nextSeason) return null;
   const res = leagueDraftOrder();
   if (!res) return null;
@@ -4587,7 +4615,7 @@ function estimatedPickSlots(year) {
 
 // Slots the bracket has already settled for the upcoming draft (see leagueDraftOrder).
 function lockedPickSlots(year) {
-  const nextSeason = Number(state.league && state.league.season) + 1;
+  const nextSeason = upcomingDraftYear();
   if (Number(year) !== nextSeason) return null;
   const res = leagueDraftOrder();
   if (!res) return null;
@@ -6070,7 +6098,7 @@ async function loadTradeHistory() {
         const picks = await fetchJSON(API + '/draft/' + d.draft_id + '/picks').catch(() => []);
         const dseason = String((detail && detail.season) || L.season);
         const ddate = (detail && detail.start_time) || 0;
-        if (detail && detail.slot_to_roster_id && (picks || []).length) {
+        if (draftSlotsSet(detail) && (picks || []).length) {
           const slots = Object.keys(detail.slot_to_roster_id).map(Number).sort((a,b) => a - b);
           const order = slots.map(x => String(detail.slot_to_roster_id[String(x)]));
           const byOverall = {};
@@ -7702,6 +7730,22 @@ function bestBallPoints(playersPoints) {
   return bestBallLineup(playersPoints).total;
 }
 
+/* The rookie draft still to come: this league's own until it has been held (Sleeper renews
+   the league before its draft, so a pre-draft league's draft is the one ahead), otherwise
+   next year's. And the league whose finish decides that draft's order: the season just
+   completed, while the new one hasn't started. */
+function leagueIsPreDraft() {
+  const st = String((state.league && state.league.status) || '');
+  return st === 'pre_draft' || st === 'drafting';
+}
+function upcomingDraftYear() {
+  return Number(state.league && state.league.season) + (leagueIsPreDraft() ? 0 : 1);
+}
+function orderLeagueId() {
+  const prev = state.league && state.league.previous_league_id;
+  return leagueIsPreDraft() && prev ? String(prev) : String(state.leagueId);
+}
+
 async function loadDraftOrder() {
   const s = state;
   if (s.draftOrder || s.draftOrderLoading) return s.draftOrder;
@@ -7713,15 +7757,19 @@ async function loadDraftOrder() {
   const playoffWeeks = [pstart, pstart + 1, pstart + 2];
   const allWeeks = regWeeks.concat(playoffWeeks);
 
+  // Before this season's draft, its order comes from the season just finished.
+  const src = orderLeagueId();
+  const fromLastSeason = src !== String(s.leagueId);
   const results = await Promise.all(
-    allWeeks.map(w => fetchJSON(API + '/league/' + s.leagueId + '/matchups/' + w).catch(() => []))
+    allWeeks.map(w => fetchJSON(API + '/league/' + src + '/matchups/' + w).catch(() => []))
   );
   const byWeek = {};
   allWeeks.forEach((w, i) => byWeek[w] = results[i] || []);
 
   // Determine the active scoring week from the NFL state; otherwise Sleeper league season
   // week (if supplied). Never infer completed weeks from a team's nonzero partial score.
-  const liveWeek = currentNflWeek();
+  // A finished season's weeks are all complete, whatever week the new one is on.
+  const liveWeek = fromLastSeason ? 99 : currentNflWeek();
   const stats = {};
   s.rosters.forEach(r => stats[String(r.roster_id)] = { actual: 0, possible: 0, weeks: 0 });
 
@@ -7737,15 +7785,23 @@ async function loadDraftOrder() {
     });
   });
 
-  if (!s.brackets) {
-    const [w, l] = await Promise.all([
-      fetchJSON(API + '/league/' + s.leagueId + '/winners_bracket').catch(() => []),
-      fetchJSON(API + '/league/' + s.leagueId + '/losers_bracket').catch(() => [])
-    ]);
-    s.brackets = { winners: w || [], losers: l || [] };
+  let winners;
+  if (fromLastSeason) {
+    winners = await fetchJSON(API + '/league/' + src + '/winners_bracket').catch(() => []) || [];
+  } else {
+    if (!s.brackets) {
+      const [w, l] = await Promise.all([
+        fetchJSON(API + '/league/' + s.leagueId + '/winners_bracket').catch(() => []),
+        fetchJSON(API + '/league/' + s.leagueId + '/losers_bracket').catch(() => [])
+      ]);
+      s.brackets = { winners: w || [], losers: l || [] };
+    }
+    winners = s.brackets.winners;
   }
 
-  s.draftOrder = { stats: stats, byWeek: byWeek, regWeeks: regWeeks, pstart: pstart, winners: s.brackets.winners, throughWeek:s.draftOrderLive?liveWeek:liveWeek-1, live:s.draftOrderLive };
+  s.draftOrder = { stats: stats, byWeek: byWeek, regWeeks: regWeeks, pstart: pstart, winners: winners,
+    throughWeek: fromLastSeason ? pstart - 1 : (s.draftOrderLive ? liveWeek : liveWeek - 1),
+    live: fromLastSeason ? false : s.draftOrderLive, lastSeason: fromLastSeason };
   s.draftOrderLoading = false;
   return s.draftOrder;
 }
@@ -7945,7 +8001,7 @@ function draftOrderHtml() {
   html += possibleWorking;
 
   const rounds = leagueDraftRounds();
-  const draftYear = Number(state.league.season) + 1;
+  const draftYear = upcomingDraftYear();
 
   html += `<div class="draft-board"><table class="board-table"><thead><tr>
       <th>Pick</th><th>Holder</th><th>${bracketDone ? 'Why' : 'Why / projected on'}</th>
@@ -9446,6 +9502,7 @@ async function liveLoadSleeper() {
 async function liveTick() {
   const L = state.live;
   if (L.loading) return;
+  if (leagueIsPreDraft()) { if (viewActive('league', 'live')) livePaint(); return; }
   L.loading = true;
   try {
     liveIngestPlays(await liveFetchPlays());
@@ -10170,6 +10227,11 @@ function livePaint() {
   const el = document.getElementById('liveArea');
   if (!el) return;
   const L = state.live;
+  // Between seasons there are no games to follow: say so rather than sit on "Loading…".
+  if (leagueIsPreDraft()) {
+    el.innerHTML = `<div class="empty">The ${escHtml(String(state.league.season))} season hasn't started yet. Live plays will show here once week 1 kicks off.</div>`;
+    return;
+  }
   const mine = String(myRosterId() || '');
   const mset = liveMatchupRosters();
 
